@@ -38,9 +38,18 @@ public final class Environnement {
 		racine =
 			env["PONT_DOSSIER"].map { URL(fileURLWithPath: $0) }
 			?? maison.appendingPathComponent("Library/Application Support/PontVST")
-		dossierPlugins =
-			env["PONT_CLAP"].map { URL(fileURLWithPath: $0) }
-			?? maison.appendingPathComponent("Library/Audio/Plug-Ins/CLAP/PontVST")
+		let systeme = URL(fileURLWithPath: "/Library/Audio/Plug-Ins/CLAP")
+		if let chemin = env["PONT_CLAP"] {
+			dossierPlugins = URL(fileURLWithPath: chemin)
+		}
+		else if FileManager.default.isWritableFile(atPath: systeme.path) {
+			dossierPlugins = systeme
+		}
+		else {
+			dossierPlugins = maison.appendingPathComponent(
+				"Library/Audio/Plug-Ins/CLAP/PontVST"
+			)
+		}
 		self.ressources = ressources
 	}
 
@@ -81,6 +90,7 @@ public final class Environnement {
 	}
 
 	public func initialiserSiNecessaire() throws {
+		migrerPontsAnciens()
 		if pret {
 			try synchroniserAides()
 			rafraichirPonts()

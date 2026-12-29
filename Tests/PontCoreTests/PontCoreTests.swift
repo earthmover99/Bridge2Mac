@@ -100,6 +100,14 @@ extension PontCoreTests {
 		#expect(Environnement.nomDossierPropre("Nexus") == "Nexus")
 	}
 
+	@Test func nomsDePontsReserventLesClapExistants() {
+		let noms = Environnement.nommer(
+			[(URL(fileURLWithPath: "/c/Nexus.dll"), 64)],
+			reserves: ["nexus"]
+		)
+		#expect(noms.map(\.2) == ["Nexus (64 bits)"])
+	}
+
 	@Test func extractionRefuseLiensEtIgnoreFaussesDLL() throws {
 		let fm = FileManager.default
 		let d = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -25,12 +25,14 @@ extension Environnement {
 		}
 		trouves.sort { $0.0.path < $1.0.path }
 		var existants = [String: String]()
+		var reserves = Set<String>()
 		for f in ((try? fm.contentsOfDirectory(at: dossierPlugins, includingPropertiesForKeys: nil)) ?? [])
 		where f.pathExtension == "clap" {
 			let nom = f.deletingPathExtension().lastPathComponent
+			reserves.insert(nom.lowercased())
 			if let dll = reglages(nom)?["dll"] { existants[dll] = nom }
 		}
-		return Self.nommer(trouves, existants: existants).map {
+		return Self.nommer(trouves, existants: existants, reserves: reserves).map {
 			PluginWindows(
 				dll: $0.0,
 				bits: $0.1,
@@ -41,19 +43,26 @@ extension Environnement {
 	}
 
 	// si ya le meme plugin en 32 et 64 bits faut deux noms sinon FL se melange
-	static func nommer(_ l: [(URL, Int)], existants: [String: String] = [:]) -> [(URL, Int, String)] {
+	static func nommer(
+		_ l: [(URL, Int)], existants: [String: String] = [:],
+		reserves: Set<String> = []
+	) -> [(URL, Int, String)] {
 		var pris = Set(existants.values.map { $0.lowercased() })
+		pris.formUnion(reserves)
 		let doubles = Dictionary(grouping: l) {
 			$0.0.deletingPathExtension().lastPathComponent.lowercased()
 		}.filter { $0.value.count > 1 }.keys
 		return l.map { f, bits in
 			if let nom = existants[f.path] { return (f, bits, nom) }
 			let base = f.deletingPathExtension().lastPathComponent
-			var nom = doubles.contains(base.lowercased()) ? "\(base) (\(bits) bits)" : base
-			var n = 2
-			while !pris.insert(nom.lowercased()).inserted {
-				nom = "\(base) (\(bits) bits) \(n)"
-				n += 1
+			var nom = base
+			if doubles.contains(base.lowercased()) || !pris.insert(base.lowercased()).inserted {
+				nom = "\(base) (\(bits) bits)"
+				var n = 2
+				while !pris.insert(nom.lowercased()).inserted {
+					nom = "\(base) (\(bits) bits) \(n)"
+					n += 1
+				}
 			}
 			return (f, bits, nom)
 		}
@@ -147,6 +156,42 @@ extension Environnement {
 			return
 		}
 		try fm.removeItem(at: paquet(p.nom))
+	}
+
+	// FL ne scanne que le dossier CLAP systeme : on y deplace les anciens ponts
+	func migrerPontsAnciens() {
+		let systeme = URL(fileURLWithPath: "/Library/Audio/Plug-Ins/CLAP")
+		guard dossierPlugins.standardizedFileURL.path == systeme.path else {
+			return
+		}
+		let ancien = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+			"Library/Audio/Plug-Ins/CLAP/PontVST"
+		)
+		guard fm.fileExists(atPath: ancien.path) else {
+			return
+		}
+		let paquets =
+			(try? fm.contentsOfDirectory(at: ancien, includingPropertiesForKeys: nil)) ?? []
+		for bundle in paquets where bundle.pathExtension.lowercased() == "clap" {
+			let cible = dossierPlugins.appendingPathComponent(bundle.lastPathComponent)
+			if fm.fileExists(atPath: cible.path) {
+				continue
+			}
+			do {
+				try fm.moveItem(at: bundle, to: cible)
+				journal("Pont \(bundle.lastPathComponent) déplacé dans \(dossierPlugins.path).")
+			} catch {
+				journal(
+					"Déplacement de \(bundle.lastPathComponent) impossible : \(error.localizedDescription)"
+				)
+			}
+		}
+		let reste =
+			((try? fm.contentsOfDirectory(at: ancien, includingPropertiesForKeys: nil)) ?? [])
+			.filter { $0.lastPathComponent != ".DS_Store" }
+		if reste.isEmpty {
+			try? fm.removeItem(at: ancien)
+		}
 	}
 
 	// les ponts deja crees gardent leur copie du binaire Mac : on la remplace

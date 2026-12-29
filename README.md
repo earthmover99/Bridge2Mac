@@ -92,7 +92,7 @@ Dans cet essai, le calcul a pris **24 fois moins de temps**. Sur les 194 presets
 - Le son semble faux : lance le logiciel de musique avec `PONT_X87=0` pour couper la conversion.
 - Journal : `$TMPDIR/bridge2mac.log`, plus détaillé avec `VB_DEBUG=1`.
 
-Les fichiers sont dans `~/Library/Application Support/PontVST` et `~/Library/Audio/Plug-Ins/CLAP/PontVST`. PontVST est l'ancien nom du projet.
+Les fichiers sont dans `~/Library/Application Support/PontVST` et les ponts dans `/Library/Audio/Plug-Ins/CLAP` (ou `~/Library/Audio/Plug-Ins/CLAP/PontVST` si le dossier système n'est pas accessible). PontVST est l'ancien nom du projet.
 
 ## Construire
 
