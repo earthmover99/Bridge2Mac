@@ -45,7 +45,6 @@ Temps de calcul utilisé par Nexus 2 sur un Mac M3 (blocs de 512, 44,1 kHz). Au-
 | | Sans conversion | Avec conversion |
 |---|---|---|
 | 2 Nexus, son par défaut | 240 % | 10 % |
-| Preset « CL Angels Harp » | 410 % | 22 % |
 
 Le son est identique au bit près à celui du code d'origine sur les 194 presets de Nexus 2 comparés.
 
