@@ -16,7 +16,6 @@ public final class Environnement {
 	public static let versionWine = "11.23"
 	static let nomsAides = [
 		"bridge2mac-host32.exe", "bridge2mac-host64.exe", "pont-natif.dylib",
-		"SYNSOEMU.DLL",
 	]
 	static let adresseWine = URL(
 		string:
@@ -61,9 +60,6 @@ public final class Environnement {
 	public var prefixe: URL { racine.appendingPathComponent("Windows") }
 	public var disqueC: URL { prefixe.appendingPathComponent("drive_c") }
 	var dossierPont: URL { disqueC.appendingPathComponent("pont") }
-	var synsoemu: URL {
-		disqueC.appendingPathComponent("windows/syswow64/SYNSOEMU.DLL")
-	}
 	var marqueurAides: URL { dossierPont.appendingPathComponent("aides.sha256") }
 	public var sauvegardes: URL { racine.appendingPathComponent("Sauvegardes") }
 
@@ -73,7 +69,6 @@ public final class Environnement {
 			&& ["bridge2mac-host32.exe", "bridge2mac-host64.exe", "pont-natif.dylib"].allSatisfy {
 				fm.fileExists(atPath: dossierPont.appendingPathComponent($0).path)
 			}
-			&& fm.fileExists(atPath: synsoemu.path)
 	}
 
 	// MARK: preparer
@@ -205,15 +200,6 @@ public final class Environnement {
 			try? fm.removeItem(at: cible)
 			try fm.copyItem(at: ressources.appendingPathComponent(nom), to: cible)
 		}
-		try fm.createDirectory(
-			at: synsoemu.deletingLastPathComponent(),
-			withIntermediateDirectories: true
-		)
-		try? fm.removeItem(at: synsoemu)
-		try fm.copyItem(
-			at: ressources.appendingPathComponent("SYNSOEMU.DLL"),
-			to: synsoemu
-		)
 		if let empreinte = empreinteAides {
 			try empreinte.write(to: marqueurAides, atomically: true, encoding: .utf8)
 		}

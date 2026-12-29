@@ -613,7 +613,7 @@ static intptr_t	edit_open(HWND parent, int mode)
 	{	// avant quelle saffiche, natif.m la rend invisible
 		wchar_t	n[64];
 		_snwprintf(
-			n, 64, L"PontVST vue %lx", (unsigned long)(uintptr_t)&sh->view);
+			n, 64, L"PontVST vue %p", (void *)&sh->view);
 		name_thread(n);
 		name_thread(L"PontVST");
 	}
@@ -1001,9 +1001,9 @@ static DWORD WINAPI	audio_thread(LPVOID a)
 	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
 	wchar_t	name[64];
 	if (net && sh->info.direct == 1)
-		_snwprintf(name, 64, L"PontVST audio %lx %lx",
-			(unsigned long)(uintptr_t)&sh->audio.owner,
-			(unsigned long)(uintptr_t)&sh->info.direct);
+		_snwprintf(name, 64, L"PontVST audio %p %p",
+			(void *)&sh->audio.owner,
+			(void *)&sh->info.direct);
 	else
 		wcscpy(name, L"PontVST audio");
 	name_thread(name);
