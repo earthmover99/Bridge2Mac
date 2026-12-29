@@ -92,6 +92,14 @@ extension PontCoreTests {
 		#expect(noms.map(\.2) == ["Synth (32 bits)", "Synth"])
 	}
 
+	@Test func nomsDeDossiersDePlugins() {
+		#expect(Environnement.nomDossierPropre("Nexus 2 Setup") == "Nexus 2")
+		#expect(Environnement.nomDossierPropre("Nexus 2 (x64)") == "Nexus 2")
+		#expect(Environnement.nomDossierPropre("Purity_x64") == "Purity")
+		#expect(Environnement.nomDossierPropre("Setup", plugins: ["Nexus"]) == "Nexus")
+		#expect(Environnement.nomDossierPropre("Nexus") == "Nexus")
+	}
+
 	@Test func extractionRefuseLiensEtIgnoreFaussesDLL() throws {
 		let fm = FileManager.default
 		let d = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

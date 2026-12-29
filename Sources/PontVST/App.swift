@@ -288,11 +288,15 @@ struct Fenetre: View {
 	// une ligne = un plugin. le bouton a droite lenleve de FL mais le desinstalle pas tkt
 	private func ligne(_ p: PluginWindows) -> some View {
 		HStack(spacing: 12) {
-			Text(p.nom)
+			Text(p.nom).help(p.dll.path)
 			Text("\(p.bits) bits").font(.caption).foregroundColor(.secondary)
 			Spacer()
 			Button("Tester") { m.faire { try $0.tester(p) } }
 				.help("Ouvrir \(p.nom) sans passer par le logiciel de musique")
+			Button("Dossier") {
+				NSWorkspace.shared.activateFileViewerSelecting([p.dll])
+			}
+			.help("Afficher \(p.dll.lastPathComponent) dans le Finder")
 			Toggle(
 				"Actif sur Mac",
 				isOn: Binding(

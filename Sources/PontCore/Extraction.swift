@@ -26,16 +26,16 @@ extension Environnement {
 				essais.append("\(nom) (code \(r.code))")
 				continue
 			}
-			let nombre = try Self.compterVST(dossier)
-			guard nombre > 0 else {
+			let noms = try Self.nomsVST(dossier)
+			guard !noms.isEmpty else {
 				essais.append("\(nom) (aucun VST2)")
 				continue
 			}
 			let parent = disqueC.appendingPathComponent("Program Files/VSTPlugins")
 			try fm.createDirectory(at: parent, withIntermediateDirectories: true)
-			let cible = destinationLibre(base)
+			let cible = destinationLibre(Self.nomDossierPropre(base, plugins: noms))
 			try fm.moveItem(at: dossier, to: cible)
-			journal("\(nombre) VST2 détecté(s) dans \(source.lastPathComponent).")
+			journal("\(noms.count) VST2 détecté(s) dans \(source.lastPathComponent).")
 			return
 		}
 		throw Erreur(
@@ -44,6 +44,10 @@ extension Environnement {
 	}
 
 	static func compterVST(_ dossier: URL) throws -> Int {
+		try nomsVST(dossier).count
+	}
+
+	static func nomsVST(_ dossier: URL) throws -> [String] {
 		var erreur: Error?
 		let cles: Set<URLResourceKey> = [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey]
 		guard let fichiers = FileManager.default.enumerator(
@@ -55,7 +59,7 @@ extension Environnement {
 		) else {
 			throw Erreur("Dossier extrait illisible.")
 		}
-		var nombre = 0
+		var noms: [String] = []
 		for case let f as URL in fichiers {
 			let v = try f.resourceValues(forKeys: cles)
 			guard v.isSymbolicLink != true, v.isRegularFile == true || v.isDirectory == true
@@ -63,10 +67,10 @@ extension Environnement {
 			if v.isRegularFile == true, f.pathExtension.lowercased() == "dll",
 				FichierWindows(url: f)?.estVST2 == true
 			{
-				nombre += 1
+				noms.append(f.deletingPathExtension().lastPathComponent)
 			}
 		}
 		if let erreur { throw erreur }
-		return nombre
+		return noms
 	}
 }

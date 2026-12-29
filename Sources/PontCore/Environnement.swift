@@ -429,6 +429,48 @@ public final class Environnement {
 		return d
 	}
 
+	static func nomDossierPropre(_ brut: String, plugins: [String] = []) -> String {
+		let suffixes = [
+			"setup", "installer", "installation", "install", "x86", "x64",
+			"win32", "win64", "32bit", "64bit", "32 bits", "64 bits", "vst2", "vst",
+		]
+		func nettoie(_ s: String) -> String {
+			s.trimmingCharacters(in: CharacterSet(charactersIn: " _-."))
+		}
+		var nom = brut.trimmingCharacters(in: .whitespacesAndNewlines)
+		while nom.hasSuffix(")"), let ouv = nom.lastIndex(of: "(") {
+			let dedans = nom[nom.index(after: ouv)..<nom.index(before: nom.endIndex)].lowercased()
+			guard suffixes.contains(dedans) else { break }
+			nom = nettoie(String(nom[..<ouv]))
+		}
+		var change = true
+		while change {
+			change = false
+			let bas = nom.lowercased()
+			for mot in suffixes where bas.hasSuffix(mot) {
+				let coupe = nom.index(nom.endIndex, offsetBy: -mot.count)
+				let avant = nom[..<coupe]
+				let dernier = avant.last
+				if dernier == nil || dernier!.isWhitespace || dernier == "_"
+					|| dernier == "-" || dernier == "."
+				{
+					nom = nettoie(String(avant))
+					change = true
+					break
+				}
+			}
+		}
+		if nom.isEmpty || suffixes.contains(nom.lowercased()) {
+			let noms = plugins.filter { !$0.isEmpty }.sorted {
+				$0.localizedCaseInsensitiveCompare($1) == .orderedAscending
+			}
+			if let premier = noms.first {
+				nom = premier
+			}
+		}
+		return nom.isEmpty ? "Plugin" : nom
+	}
+
 	public static func contientISO(_ source: URL) -> Bool {
 		if source.pathExtension.lowercased() == "iso" {
 			return true
@@ -444,13 +486,15 @@ public final class Environnement {
 	private func ajouterDossier(_ source: URL) throws {
 		let fichiers =
 			(fm.enumerator(at: source, includingPropertiesForKeys: nil)?.allObjects as? [URL]) ?? []
-		if fichiers.contains(where: {
+		let vst = fichiers.filter {
 			$0.pathExtension.lowercased() == "dll" && FichierWindows(url: $0)?.estVST2 == true
-		}) {
-			let d = try nouveauDossier(source.lastPathComponent)
+		}.map { $0.deletingPathExtension().lastPathComponent }
+		if !vst.isEmpty {
+			let nom = Self.nomDossierPropre(source.lastPathComponent, plugins: vst)
+			let d = try nouveauDossier(nom)
 			try fm.removeItem(at: d)
 			try fm.copyItem(at: source, to: d)
-			journal("Dossier \(source.lastPathComponent) copié.")
+			journal("Dossier \(source.lastPathComponent) copié sous \(nom).")
 			return
 		}
 		let programmes = fichiers.filter { ["exe", "msi"].contains($0.pathExtension.lowercased()) }
