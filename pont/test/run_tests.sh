@@ -26,18 +26,18 @@ gcc $CF -o "$T/testclap" test/testclap.c -lxcb -ldl
 gcc $CF -Wno-format-truncation -DVB_FLOATING_GUI -shared -fPIC -fvisibility=hidden -o "$T/floating.clap" clap.c stub.c -lpthread
 # comme le patcher range tout : les ponts (VST2 et CLAP) et le lecteur a coté du plugin
 mkdir -p "$T/a" "$T/b"
-cp "$T/fake32.dll" "$T/a/fake.dll"; cp vst2bridge-x64.dll "$T/a/fake_x64.dll"; cp vst2bridge-x64.clap "$T/a/fake_x64.clap"; cp vst2bridge-host32.exe "$T/a/"
-cp "$T/fake64.dll" "$T/b/fake.dll"; cp vst2bridge-x86.dll "$T/b/fake_x86.dll"; cp vst2bridge-x86.clap "$T/b/fake_x86.clap"; cp vst2bridge-host64.exe "$T/b/"
+cp "$T/fake32.dll" "$T/a/fake.dll"; cp bridge2mac-x64.dll "$T/a/fake_x64.dll"; cp bridge2mac-x64.clap "$T/a/fake_x64.clap"; cp bridge2mac-host32.exe "$T/a/"
+cp "$T/fake64.dll" "$T/b/fake.dll"; cp bridge2mac-x86.dll "$T/b/fake_x86.dll"; cp bridge2mac-x86.clap "$T/b/fake_x86.clap"; cp bridge2mac-host64.exe "$T/b/"
 # en chargement direct le plugin reste dans son dossier, et les espaces dans le chemin ca passe
 mkdir -p "$T/direct plugins" "$T/api32" "$T/api64"
 cp "$T/fake32.dll" "$T/direct plugins/target32.dll"
 cp "$T/fake64.dll" "$T/direct plugins/target64.dll"
-cp vst2bridge-x64.dll "$T/api64/bridge.dll"; cp vst2bridge-host32.exe "$T/api64/"
-cp vst2bridge-x86.dll "$T/api32/bridge.dll"; cp vst2bridge-host64.exe "$T/api32/"
+cp bridge2mac-x64.dll "$T/api64/bridge.dll"; cp bridge2mac-host32.exe "$T/api64/"
+cp bridge2mac-x86.dll "$T/api32/bridge.dll"; cp bridge2mac-host64.exe "$T/api32/"
 # le CLAP tout seul (sans le DLL du pont) : plugin + lecteur + .clap, comme qd on copie que le .clap
 mkdir -p "$T/ca" "$T/cb"
-cp "$T/fake32.dll" "$T/ca/fake.dll"; cp vst2bridge-x64.clap "$T/ca/fake_x64.clap"; cp vst2bridge-host32.exe "$T/ca/"
-cp "$T/fake64.dll" "$T/cb/fake.dll"; cp vst2bridge-x86.clap "$T/cb/fake_x86.clap"; cp vst2bridge-host64.exe "$T/cb/"
+cp "$T/fake32.dll" "$T/ca/fake.dll"; cp bridge2mac-x64.clap "$T/ca/fake_x64.clap"; cp bridge2mac-host32.exe "$T/ca/"
+cp "$T/fake64.dll" "$T/cb/fake.dll"; cp bridge2mac-x86.clap "$T/cb/fake_x86.clap"; cp bridge2mac-host64.exe "$T/cb/"
 st=0
 echo "== 32-bit plugin in a 64-bit host (fake_x64.dll)"
 wine "$T/testhost64.exe" "$(winepath -w "$T/a/fake_x64.dll")" Fake32 "$(winepath -w "$T/api64/bridge.dll")" "$(winepath -w "$T/direct plugins/target32.dll")" || st=1
@@ -52,9 +52,9 @@ wine "$T/testclap64.exe" "$(winepath -w "$T/ca/fake_x64.clap")" plain || st=1
 wine "$T/testclap32.exe" "$(winepath -w "$T/cb/fake_x86.clap")" plain || st=1
 # rangé comme sur linux / mac : <nom>.clap a coté de <nom>.dll et du bon lecteur
 mkdir -p "$T/l32" "$T/l64" "$T/m32"
-cp "$T/fake32.dll" "$T/l32/fake.dll"; cp vst2bridge-linux.clap "$T/l32/fake.clap"; cp vst2bridge-host32.exe "$T/l32/"
-cp "$T/fake64.dll" "$T/l64/fake.dll"; cp vst2bridge-linux.clap "$T/l64/fake.clap"; cp vst2bridge-host64.exe "$T/l64/"
-cp "$T/fake32.dll" "$T/m32/fake.dll"; cp "$T/floating.clap" "$T/m32/fake.clap"; cp vst2bridge-host32.exe "$T/m32/"
+cp "$T/fake32.dll" "$T/l32/fake.dll"; cp bridge2mac-linux.clap "$T/l32/fake.clap"; cp bridge2mac-host32.exe "$T/l32/"
+cp "$T/fake64.dll" "$T/l64/fake.dll"; cp bridge2mac-linux.clap "$T/l64/fake.clap"; cp bridge2mac-host64.exe "$T/l64/"
+cp "$T/fake32.dll" "$T/m32/fake.dll"; cp "$T/floating.clap" "$T/m32/fake.clap"; cp bridge2mac-host32.exe "$T/m32/"
 echo "== Linux CLAP, 32-bit plugin under Wine"
 "$T/testclap" "$T/l32/fake.clap" Fake32 || st=1
 echo "== Linux CLAP, 64-bit plugin under Wine"
@@ -72,8 +72,8 @@ SF="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-re
 gcc $CF $SF -Wno-format-truncation -shared -fPIC -fvisibility=hidden -o "$T/san.clap" clap.c stub.c -lxcb -lpthread
 gcc $CF $SF -o "$T/testclap_san" test/testclap.c -lxcb -ldl
 mkdir -p "$T/s32" "$T/s64"
-cp "$T/fake32.dll" "$T/s32/fake.dll"; cp "$T/san.clap" "$T/s32/fake.clap"; cp vst2bridge-host32.exe "$T/s32/"
-cp "$T/fake64.dll" "$T/s64/fake.dll"; cp "$T/san.clap" "$T/s64/fake.clap"; cp vst2bridge-host64.exe "$T/s64/"
+cp "$T/fake32.dll" "$T/s32/fake.dll"; cp "$T/san.clap" "$T/s32/fake.clap"; cp bridge2mac-host32.exe "$T/s32/"
+cp "$T/fake64.dll" "$T/s64/fake.dll"; cp "$T/san.clap" "$T/s64/fake.clap"; cp bridge2mac-host64.exe "$T/s64/"
 export ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1
 "$T/testclap_san" "$T/s32/fake.clap" Fake32 || st=1
 "$T/testclap_san" "$T/s64/fake.clap" Fake64 || st=1

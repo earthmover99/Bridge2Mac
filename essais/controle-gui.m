@@ -90,7 +90,7 @@ int	main(int n, char **a)
 	double						t0 = ms();
 	if (!f || f->get_plugin_count(f) < 1)
 	{
-		printf("ECHEC : plugin non charge (voir $TMPDIR/vst2bridge.log)\n");
+		printf("ECHEC : plugin non charge (voir $TMPDIR/bridge2mac.log)\n");
 		return 1;
 	}
 	const clap_plugin_descriptor_t	*d = f->get_plugin_descriptor(f, 0);

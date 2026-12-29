@@ -7,7 +7,7 @@ export PONT_DOSSIER="$T/pont" PONT_CLAP="$T/clap" PONT_RESSOURCES="$PWD/construi
 cli="$PWD/construit/Bridge2Mac.app/Contents/MacOS/pontcli"
 vin="$PONT_DOSSIER/wine-11.23/Wine Devel.app/Contents/Resources/wine/bin"
 mkdir -p "$vin" "$PONT_DOSSIER/Windows/drive_c/pont" "$T/data/32" "$T/data/64"
-touch "$PONT_DOSSIER/Windows/system.reg" "$PONT_DOSSIER/Windows/drive_c/pont/"{vst2bridge-host32.exe,vst2bridge-host64.exe,pont-natif.dylib}
+touch "$PONT_DOSSIER/Windows/system.reg" "$PONT_DOSSIER/Windows/drive_c/pont/"{bridge2mac-host32.exe,bridge2mac-host64.exe,pont-natif.dylib}
 printf '#!/bin/sh\nexit 99\n' > "$vin/wine"
 chmod +x "$vin/wine"
 i686-w64-mingw32-gcc -shared -o "$T/data/32/Synth.dll" pont/test/fakevst.c -static-libgcc

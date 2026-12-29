@@ -56,7 +56,7 @@ public final class Environnement {
 	public var pret: Bool {
 		fm.isExecutableFile(atPath: wine.path)
 			&& fm.fileExists(atPath: prefixe.appendingPathComponent("system.reg").path)
-			&& ["vst2bridge-host32.exe", "vst2bridge-host64.exe", "pont-natif.dylib"].allSatisfy {
+			&& ["bridge2mac-host32.exe", "bridge2mac-host64.exe", "pont-natif.dylib"].allSatisfy {
 				fm.fileExists(atPath: dossierPont.appendingPathComponent($0).path)
 			}
 			&& fm.fileExists(atPath: synsoemu.path)
@@ -179,7 +179,7 @@ public final class Environnement {
 			at: dossierPont.appendingPathComponent("tmp"),
 			withIntermediateDirectories: true
 		)
-		for nom in ["vst2bridge-host32.exe", "vst2bridge-host64.exe", "pont-natif.dylib"] {
+		for nom in ["bridge2mac-host32.exe", "bridge2mac-host64.exe", "pont-natif.dylib"] {
 			let cible = dossierPont.appendingPathComponent(nom)
 			try? fm.removeItem(at: cible)
 			try fm.copyItem(at: ressources.appendingPathComponent(nom), to: cible)

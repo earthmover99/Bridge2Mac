@@ -88,7 +88,7 @@ enum
 	// effSetChunk : data c le nom dun mapping (net: un fichier) avec les
 	// donnees dedans
 	VB_F_MAPPED = 1,
-	// effEditOpen (linux) : fenetre nue qui sappelle "VST2Bridge <token>", le
+	// effEditOpen (linux) : fenetre nue qui sappelle "Bridge2Mac <token>", le
 	// CLAP la met dans celle du logiciel
 	VB_F_TOPLEVEL = 2,
 	// effEditOpen (mac) : fenetre invisible sous la vue du logiciel, qui montre

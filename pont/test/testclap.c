@@ -367,7 +367,7 @@ static int	plain_test(const char *path)
 		ste |= !strcmp(*ft, CLAP_PLUGIN_FEATURE_STEREO);
 	}
 	CHECK(ins && syn && ste, "features instrument, synthesizer, stereo");
-	clap_host_t			host = {CLAP_VERSION_INIT, 0, "testclap", "VST2Bridge", "", "1",
+	clap_host_t			host = {CLAP_VERSION_INIT, 0, "testclap", "Bridge2Mac", "", "1",
 		host_ext, h_restart, h_process, h_callback};
 	const clap_plugin_t	*pl = f->create_plugin(f, &host, d->id);
 	CHECK(pl && pl->init(pl), "create and init");
@@ -516,7 +516,7 @@ int	main(int argc, char **argv)
 			!strcmp(d->features[0], CLAP_PLUGIN_FEATURE_INSTRUMENT),
 		"feature instrument (effFlagsIsSynth)");
 
-	clap_host_t			host = {CLAP_VERSION_INIT, 0, "testclap", "VST2Bridge", "", "1",
+	clap_host_t			host = {CLAP_VERSION_INIT, 0, "testclap", "Bridge2Mac", "", "1",
 		host_ext, h_restart, h_process, h_callback};
 	const clap_plugin_t	*pl = f->create_plugin(f, &host, d->id);
 	CHECK(pl && pl->init(pl), "create and init");

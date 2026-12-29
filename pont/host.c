@@ -1,10 +1,10 @@
 #include <xmmintrin.h>
 // host.c : le lecteur, c lui qui charge le vrai plugin. on le compile 2 fois :
-// vst2bridge-host32.exe (plugins 32 bits) et vst2bridge-host64.exe (plugins 64
+// bridge2mac-host32.exe (plugins 32 bits) et bridge2mac-host64.exe (plugins 64
 // bits).
-//   vst2bridge-hostNN.exe <plugin.dll> <prefixe> <shell id> <pid du logiciel>
+//   bridge2mac-hostNN.exe <plugin.dll> <prefixe> <shell id> <pid du logiciel>
 //   pont windows : objets nommés
-//   vst2bridge-hostNN.exe <plugin.dll> net:<port>:<token>:<fichier partagé>
+//   bridge2mac-hostNN.exe <plugin.dll> net:<port>:<token>:<fichier partagé>
 //   <shell id> 0     CLAP linux / mac (avec wine)
 // il charge un plugin et repond au pont (protocol.h) : le thread principal gere
 // les fenetres et linterface, un deuxieme thread gere le son.
@@ -562,7 +562,7 @@ static intptr_t	edit_open(HWND parent, int mode)
 		name[sizeof name - 1] = 0;
 		wchar_t	wname[256];
 		if (!name[0] || !MultiByteToWideChar(CP_ACP, 0, name, -1, wname, 256))
-			wcscpy(wname, L"VST2Bridge");
+			wcscpy(wname, L"Bridge2Mac");
 		DWORD	st = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
 		RECT	rc = {0, 0, ed_w, ed_h};
 		AdjustWindowRectEx(&rc, st, FALSE, WS_EX_TOPMOST);
@@ -1093,7 +1093,7 @@ static int	open_net(char *arg, HANDLE *map)
 	if (!file)
 		return 0;
 	*file++ = 0;
-	snprintf(title, sizeof title, "VST2Bridge %.16s", token);
+	snprintf(title, sizeof title, "Bridge2Mac %.16s", token);
 	WSADATA	wd;
 	if (WSAStartup(MAKEWORD(2, 2), &wd) != 0)
 		return 0;

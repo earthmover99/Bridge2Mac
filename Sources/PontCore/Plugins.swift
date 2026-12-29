@@ -100,7 +100,7 @@ extension Environnement {
 			)
 		}
 		let binaire = c.appendingPathComponent("MacOS/" + p.nom)
-		try fm.copyItem(at: ressources.appendingPathComponent("vst2bridge-macos"), to: binaire)
+		try fm.copyItem(at: ressources.appendingPathComponent("bridge2mac-macos"), to: binaire)
 		try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binaire.path)
 		let conf = [
 			"dll=" + p.dll.path, "helpers=" + dossierPont.path, "wine=" + wine.path,

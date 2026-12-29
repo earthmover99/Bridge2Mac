@@ -1,9 +1,9 @@
 // stub.c : le pont. pour le logiciel c un plugin VST2 normal (AEffect), mais le
 // vrai plugin tourne dans le lecteur. compilé de 3 facons :
 //   DLL windows 64 bits : copié en <plugin>_x64.dll a coté dun plugin 32 bits,
-//   le lance dans vst2bridge-host32.exe
+//   le lance dans bridge2mac-host32.exe
 //   DLL windows 32 bits : copié en <plugin>_x86.dll a coté dun plugin 64 bits,
-//   le lance dans vst2bridge-host64.exe
+//   le lance dans bridge2mac-host64.exe
 //   linux / mac : mis dans le CLAP (clap.c, <plugin>.clap), lance le plugin 32
 //   ou 64 bits dans le bon lecteur avec wine. on entre par vb_stub_main() au
 //   lieu de VSTPluginMain
@@ -158,10 +158,10 @@ typedef struct
 
 	#ifdef _WIN64
 		#define VB_SUFFIX L"_x64"
-		#define VB_HELPER L"vst2bridge-host32.exe"
+		#define VB_HELPER L"bridge2mac-host32.exe"
 	#else
 		#define VB_SUFFIX L"_x86"
-		#define VB_HELPER L"vst2bridge-host64.exe"
+		#define VB_HELPER L"bridge2mac-host64.exe"
 	#endif
 	#define VB_SIZEWINDOW_MSG (WM_APP + 1)
 
@@ -176,14 +176,14 @@ static void	log_error(const StartPaths *paths, const char *m)
 	DWORD	n = GetTempPathW(MAX_PATH, file);
 	if (!n || n >= MAX_PATH)
 		return;
-	wcscpy(file + n, L"vst2bridge.log");
+	wcscpy(file + n, L"bridge2mac.log");
 	FILE	*fp = _wfopen(file, L"a");
 	if (fp)
 	{
 		char	name[MAX_PATH * 3];
 		int		converted = WideCharToMultiByte(
 			CP_UTF8, 0, paths->plugin, -1, name, sizeof name, 0, 0);
-		fprintf(fp, "%s: %s\n", converted ? name : "VST2Bridge", m);
+		fprintf(fp, "%s: %s\n", converted ? name : "Bridge2Mac", m);
 		fclose(fp);
 	}
 }
@@ -506,7 +506,7 @@ static void	log_error(const StartPaths *paths, const char *m)
 {
 	const char	*t = getenv("TMPDIR");
 	char		f[PATH_MAX];
-	snprintf(f, sizeof f, "%s/vst2bridge.log", t && *t ? t : "/tmp");
+	snprintf(f, sizeof f, "%s/bridge2mac.log", t && *t ? t : "/tmp");
 	FILE	*fp = fopen(f, "a");
 	if (fp)
 	{
@@ -792,8 +792,8 @@ static int	plat_start(Inst *p, const StartPaths *paths)
 			"%s.dll is not a 32-bit or 64-bit Windows plugin", paths->stem);
 		return 0;
 	}
-	const char	*helper = bits == 32 ? "vst2bridge-host32.exe"
-									: "vst2bridge-host64.exe";
+	const char	*helper = bits == 32 ? "bridge2mac-host32.exe"
+									: "bridge2mac-host64.exe";
 	snprintf(t, sizeof t, "%s/%s", pc.on ? pc.helpers : paths->dir, helper);
 	if (!file_exists(t) || !realpath(t, exe))
 	{
@@ -1951,7 +1951,7 @@ AEffect	*vb_stub_main(
 }
 
 // linterface c une fenetre du lecteur : VB_F_TOPLEVEL (linux : le CLAP la met
-// dans celle du logiciel, titre "VST2Bridge <token>") ou VB_F_FLOATING (mac :
+// dans celle du logiciel, titre "Bridge2Mac <token>") ou VB_F_FLOATING (mac :
 // fenetre a part)
 intptr_t	vb_stub_edit_open(AEffect *fx, int mode)
 {

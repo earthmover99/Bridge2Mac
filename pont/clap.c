@@ -2,13 +2,13 @@
 // ici on traduit juste les appels CLAP en appels VST2, le reste c stub.c qui le
 // fait.
 //   windows 64 bits : copié en <plugin>_x64.clap a coté dun plugin 32 bits,
-//   charge <plugin>_x64.dll (vst2bridge-x64.dll)
+//   charge <plugin>_x64.dll (bridge2mac-x64.dll)
 //   windows 32 bits : copié en <plugin>_x86.clap a coté dun plugin 64 bits,
-//   charge <plugin>_x86.dll (vst2bridge-x86.dll)
+//   charge <plugin>_x86.dll (bridge2mac-x86.dll)
 //     tous les .clap du meme nombre de bits c le meme fichier : il charge le
 //     DLL qui a son nom (foo_x64.clap -> foo_x64.dll dans le meme dossier),
 //     comme ca on refait rien.
-//   linux / mac : stub.c est dedans (vst2bridge-linux.clap, vst2bridge-macos).
+//   linux / mac : stub.c est dedans (bridge2mac-linux.clap, bridge2mac-macos).
 //   copié en <plugin>.clap a coté de <plugin>.dll (sur mac :
 //   <plugin>.clap/Contents/MacOS/<plugin>), il fait tourner le plugin 32 ou 64
 //   bits dans le bon lecteur avec wine.
@@ -184,7 +184,7 @@ static void	log_to_file(const char *m)
 	DWORD	n = GetTempPathW(MAX_PATH, t);
 	if (!n || n >= MAX_PATH)
 		wcscpy(t, L"C:\\Windows\\Temp\\");
-	snprintf(f, sizeof f, "%lsvst2bridge.log", t);
+	snprintf(f, sizeof f, "%lsbridge2mac.log", t);
 	FILE	*fp = fopen(f, "a");
 	if (fp)
 	{
@@ -194,7 +194,7 @@ static void	log_to_file(const char *m)
 #else
 	const char	*t = getenv("TMPDIR");
 	char		f[PATH_MAX];
-	snprintf(f, sizeof f, "%s/vst2bridge.log", t && *t ? t : "/tmp");
+	snprintf(f, sizeof f, "%s/bridge2mac.log", t && *t ? t : "/tmp");
 	FILE	*fp = fopen(f, "a");
 	if (fp)
 	{
@@ -385,11 +385,11 @@ static intptr_t VSTCALL	master(
 			return p ? (intptr_t)&p->ti : 0;
 		case audioMasterGetVendorString:
 			if (ptr)
-				strcpy((char *)ptr, "VST2Bridge");
+				strcpy((char *)ptr, "Bridge2Mac");
 			return 1;
 		case audioMasterGetProductString:
 			if (ptr)
-				strcpy((char *)ptr, "VST2Bridge CLAP");
+				strcpy((char *)ptr, "Bridge2Mac CLAP");
 			return 1;
 		case audioMasterGetVendorVersion:
 			return 1;
@@ -601,7 +601,7 @@ static void	probe(void)
 	copy_str(g_name, sizeof g_name, s[0] ? s : g_stem8);
 	memset(s, 0, sizeof s);
 	disp(p, effGetVendorString, 0, 0, s, 0);
-	copy_str(g_vendor, sizeof g_vendor, s[0] ? s : "VST2Bridge");
+	copy_str(g_vendor, sizeof g_vendor, s[0] ? s : "Bridge2Mac");
 	int	v = (int)disp(p, effGetVendorVersion, 0, 0, 0, 0);
 	if (v > 0)
 		snprintf(g_version, sizeof g_version, "%d", v);
@@ -609,10 +609,10 @@ static void	probe(void)
 		copy_str(g_version, sizeof g_version, "1.0");
 #ifdef _WIN32
 	snprintf(g_descr, sizeof g_descr,
-		"%s (VST2 plugin of the other bitness, bridged by VST2Bridge)", g_name);
+		"%s (VST2 plugin of the other bitness, bridged by Bridge2Mac)", g_name);
 #else
 	snprintf(g_descr, sizeof g_descr,
-		"%s (Windows VST2 plugin, run under Wine by VST2Bridge)", g_name);
+		"%s (Windows VST2 plugin, run under Wine by Bridge2Mac)", g_name);
 #endif
 	int	n = 0;
 	if (p->synth)
@@ -633,7 +633,7 @@ static void	probe(void)
 	g_desc.id = g_id;
 	g_desc.name = g_name;
 	g_desc.vendor = g_vendor;
-	g_desc.url = "https://github.com/NightFright2k19/VST2Bridge";
+	g_desc.url = "https://github.com/earthmover99/Bridge2Mac";
 	g_desc.manual_url = g_desc.url;
 	g_desc.support_url = g_desc.url;
 	g_desc.version = g_version;
@@ -1699,7 +1699,7 @@ static void	on_timer(const clap_plugin_t *c, clap_id id)
 }
 	#else
 // linux : le lecteur ouvre linterface dans une fenetre nue qui sappelle
-// "VST2Bridge <token>". on la retrouve avec ce nom et on la met dans celle du
+// "Bridge2Mac <token>". on la retrouve avec ce nom et on la met dans celle du
 // logiciel (XReparentWindow), les autres ponts wine font pareil
 static xcb_atom_t	atom(xcb_connection_t *c, const char *name)
 {
@@ -1819,7 +1819,7 @@ static bool	gui_set_parent(const clap_plugin_t *c, const clap_window_t *win)
 	xcb_atom_t	net_name = atom(p->xc, "_NET_WM_NAME"),
 		utf8 = atom(p->xc, "UTF8_STRING");
 	char		title[64];
-	snprintf(title, sizeof title, "VST2Bridge %s", vb_stub_token(p->fx));
+	snprintf(title, sizeof title, "Bridge2Mac %s", vb_stub_token(p->fx));
 	for (int i = 0; i < 100 && !p->xchild; i++)
 	{	// la fenetre arrive un peu apres lappel
 		p->xchild = find_window(p->xc, p->xroot, title, net_name, utf8, 3);
