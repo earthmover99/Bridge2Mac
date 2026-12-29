@@ -129,11 +129,21 @@ final class Modele: ObservableObject {
 @main
 struct PontVSTApp: App {
 	@StateObject private var modele = Modele()
+	@StateObject private var maj = MisesAJour()
 	var body: some Scene {
 		WindowGroup("Bridge2Mac") {
-			Fenetre().environmentObject(modele).frame(minWidth: 520, minHeight: 400)
+			Fenetre().environmentObject(modele).environmentObject(maj)
+                .frame(minWidth: 520, minHeight: 400)
+                .task { await maj.verifier() }
 		}
-		.commands { CommandGroup(replacing: .newItem) {} }
+		.commands {
+            CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .appInfo) {
+                Button(maj.enCours ? "Vérification en cours…" : "Rechercher des mises à jour…") {
+                    Task { await maj.verifier(manuel: true) }
+                }.disabled(maj.enCours)
+            }
+        }
 	}
 }
 
@@ -160,11 +170,13 @@ struct Logo: View {
 }
 
 struct Fenetre: View {
+	@EnvironmentObject var maj: MisesAJour
 	@EnvironmentObject var m: Modele
 	@StateObject private var vue = EtatFenetre()
 
 	var body: some View {
 		VStack(spacing: 0) {
+			BandeauMiseAJour(maj: maj)
 			if m.pret {
 				listes
 			} else {
