@@ -152,6 +152,7 @@ final class EtatFenetre: ObservableObject {
 	@Published var survol = false
 	@Published var aRestaurer: URL?
 	@Published var confirmeZero = false
+	@Published var soutien = true
 }
 
 // le logo, noir ou blanc selon le mode du mac
@@ -234,6 +235,9 @@ struct Fenetre: View {
 			Button("Annuler", role: .cancel) {}
 		} message: {
 			Text("L'environnement actuel va à la Corbeille. Ferme d'abord ton logiciel de musique.")
+		}
+		.sheet(isPresented: $vue.soutien) {
+			PopupSoutien(affiche: $vue.soutien)
 		}
 	}
 
@@ -379,5 +383,35 @@ struct Fenetre: View {
 		}
 		groupe.notify(queue: .main) { if !urls.isEmpty { m.ajouter(urls) } }
 		return true
+	}
+}
+
+struct PopupSoutien: View {
+	@Binding var affiche: Bool
+
+	var body: some View {
+		VStack(spacing: 14) {
+			Image(systemName: "heart.fill")
+				.font(.system(size: 36))
+				.foregroundColor(.accentColor)
+			Text("Bridge2Mac est gratuit.")
+				.font(.title3.weight(.semibold))
+			Text("Si tu veux soutenir le projet, tu peux me suivre sur Instagram :")
+				.multilineTextAlignment(.center)
+				.foregroundColor(.secondary)
+			Link(
+				"@deuxmilleseizee",
+				destination: URL(string: "https://www.instagram.com/deuxmilleseizee/")!
+			)
+			.font(.title3.weight(.semibold))
+			.accessibilityLabel("Ouvrir le compte Instagram @deuxmilleseizee")
+			Text("Merci !")
+				.foregroundColor(.secondary)
+			Button("Fermer") { affiche = false }
+				.keyboardShortcut(.defaultAction)
+				.padding(.top, 6)
+		}
+		.padding(28)
+		.frame(width: 380)
 	}
 }

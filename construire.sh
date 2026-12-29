@@ -24,8 +24,8 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleExecutable</key><string>PontVST</string>
 <key>CFBundleIdentifier</key><string>local.pontvst.app</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.5.2</string>
-<key>CFBundleVersion</key><string>7</string>
+<key>CFBundleShortVersionString</key><string>0.5.3</string>
+<key>CFBundleVersion</key><string>8</string>
 <key>LSMinimumSystemVersion</key><string>12.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
@@ -40,7 +40,7 @@ codesign --verify --deep --strict "$APP"
 pkgbuild --analyze --root "$STAGE/root" "$STAGE/composants.plist"
 /usr/bin/plutil -replace 0.BundleIsRelocatable -bool NO "$STAGE/composants.plist"
 pkgbuild --root "$STAGE/root" --component-plist "$STAGE/composants.plist" \
-	--install-location /Applications --identifier local.pontvst.app --version 0.5.2 \
+	--install-location /Applications --identifier local.pontvst.app --version 0.5.3 \
 	--scripts installation "$STAGE/Bridge2Mac.pkg"
 rm -rf construit/Bridge2Mac.app
 ditto "$APP" construit/Bridge2Mac.app
