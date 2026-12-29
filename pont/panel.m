@@ -105,6 +105,7 @@ void	*pont_panel(void *parent, void *instance, VbView *v, int w, int h,
 				action:@selector(fire)];
 			b.frame = NSMakeRect(12, 13, 256, 34);
 			[view addSubview:b];
+			dispatch_async(dispatch_get_main_queue(), ^{ openEditor(instance); });
 		}
 		fit_host_layers(view);
 		if (!view.window)

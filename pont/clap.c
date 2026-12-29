@@ -521,14 +521,16 @@ static int	inst_load(Inst *p)
 	disp(p, effOpen, 0, 0, 0, 0);
 	// on propose toujours du MIDI : les logiciels VST2 en envoient a tout le
 	// monde et bcp de plugins repondent meme pas a effCanDo.
-	// instrument = marqué synth, categorie synth, pas dentrée audio, ou il dit
-	// quil prend du MIDI (les vieux comme S-YXG50 marquent rien, et ya des
-	// logiciels comme Woof! qui montrent que les instruments)
+	// Un effet peut accepter du MIDI sans etre un generateur. On se fie au flag
+	// et a la categorie VST2 ; sans categorie, seule labsence dentree audio
+	// permet de reconnaitre un vieux generateur comme S-YXG50.
 	p->midi_in = 1;
-	p->synth = (fx->flags & effFlagsIsSynth) ||
-		disp(p, effGetPlugCategory, 0, 0, 0, 0) == 2 /* kPlugCategSynth */
-		|| (fx->numInputs == 0 && fx->numOutputs > 0) ||
-		can_do(p, "receiveVstEvents") || can_do(p, "receiveVstMidiEvent");
+	int categorie = (int)disp(p, effGetPlugCategory, 0, 0, 0, 0);
+	if (categorie < 0)
+		categorie = 0;
+	p->synth = (fx->flags & effFlagsIsSynth) || categorie == 2 ||
+		categorie == 12 || categorie == 13 ||
+		(categorie == 0 && fx->numInputs == 0 && fx->numOutputs > 0);
 	p->midi_out = can_do(p, "sendVstEvents") || can_do(p, "sendVstMidiEvent");
 	if (fx->numParams > 0)
 	{
