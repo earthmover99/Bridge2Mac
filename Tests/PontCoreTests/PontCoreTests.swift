@@ -83,3 +83,23 @@ extension PontCoreTests {
 		#expect(!Environnement.contientISO(exe))
 	}
 }
+
+extension PontCoreTests {
+	@Test func conservePontExistant() {
+		let x86 = URL(fileURLWithPath: "/32/Synth.dll")
+		let x64 = URL(fileURLWithPath: "/64/Synth.dll")
+		let noms = Environnement.nommer([(x86, 32), (x64, 64)], existants: [x64.path: "Synth"])
+		#expect(noms.map(\.2) == ["Synth (32 bits)", "Synth"])
+	}
+
+	@Test func extractionRefuseLiensEtIgnoreFaussesDLL() throws {
+		let fm = FileManager.default
+		let d = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try fm.createDirectory(at: d, withIntermediateDirectories: true)
+		defer { try? fm.removeItem(at: d) }
+		try Data("MZ".utf8).write(to: d.appendingPathComponent("Instrument.dll"))
+		#expect(try Environnement.compterVST(d) == 0)
+		try fm.createSymbolicLink(at: d.appendingPathComponent("lien"), withDestinationURL: d)
+		#expect(throws: Erreur.self) { try Environnement.compterVST(d) }
+	}
+}

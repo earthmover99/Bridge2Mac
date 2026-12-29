@@ -1,0 +1,13 @@
+#!/bin/bash
+[[ "$3" == "/" ]] || exit 0
+uid=$(/usr/bin/stat -f %u /dev/console)
+[[ "$uid" =~ ^[0-9]+$ && "$uid" -ge 501 ]] || exit 0
+app="/Applications/Bridge2Mac.app/Contents"
+if /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; then
+	/bin/launchctl asuser "$uid" /usr/bin/sudo -H -u "#$uid" /usr/bin/env \
+		-u PONT_DOSSIER -u PONT_CLAP -u TMPDIR PONT_RESSOURCES="$app/Resources" \
+		"$app/MacOS/pontcli" initialiser || echo "Préparation à reprendre à la première ouverture."
+fi
+/bin/launchctl asuser "$uid" /usr/bin/sudo -H -u "#$uid" /usr/bin/open -a Terminal \
+	"$app/Resources/Installer-composants.command" || echo "Relancer la configuration depuis Bridge2Mac."
+exit 0

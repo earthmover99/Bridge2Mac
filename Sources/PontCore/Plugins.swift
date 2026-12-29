@@ -24,7 +24,13 @@ extension Environnement {
 			}
 		}
 		trouves.sort { $0.0.path < $1.0.path }
-		return Self.nommer(trouves).map {
+		var existants = [String: String]()
+		for f in ((try? fm.contentsOfDirectory(at: dossierPlugins, includingPropertiesForKeys: nil)) ?? [])
+		where f.pathExtension == "clap" {
+			let nom = f.deletingPathExtension().lastPathComponent
+			if let dll = reglages(nom)?["dll"] { existants[dll] = nom }
+		}
+		return Self.nommer(trouves, existants: existants).map {
 			PluginWindows(
 				dll: $0.0,
 				bits: $0.1,
@@ -35,12 +41,13 @@ extension Environnement {
 	}
 
 	// si ya le meme plugin en 32 et 64 bits faut deux noms sinon FL se melange
-	static func nommer(_ l: [(URL, Int)]) -> [(URL, Int, String)] {
-		var pris = Set<String>()
+	static func nommer(_ l: [(URL, Int)], existants: [String: String] = [:]) -> [(URL, Int, String)] {
+		var pris = Set(existants.values.map { $0.lowercased() })
 		let doubles = Dictionary(grouping: l) {
 			$0.0.deletingPathExtension().lastPathComponent.lowercased()
 		}.filter { $0.value.count > 1 }.keys
 		return l.map { f, bits in
+			if let nom = existants[f.path] { return (f, bits, nom) }
 			let base = f.deletingPathExtension().lastPathComponent
 			var nom = doubles.contains(base.lowercased()) ? "\(base) (\(bits) bits)" : base
 			var n = 2

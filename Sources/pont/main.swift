@@ -10,7 +10,13 @@ let env = Environnement(ressources: ressources)
 env.journal = { print($0) }
 do {
 	switch a.count > 1 ? a[1] : "" {
+		case "initialiser": try env.initialiserSiNecessaire()
 		case "preparer": try env.preparer()
+		case "configurer":
+			try env.initialiserSiNecessaire()
+			try env.installerComposantsCompatibilite()
+		case "extraire" where a.count == 3:
+			try env.extraire(URL(fileURLWithPath: a[2]))
 		case "ajouter" where a.count > 2: try env.ajouter(URL(fileURLWithPath: a[2]))
 		case "controle-vst" where a.count == 3:
 			guard let p = env.plugins().first(where: { $0.nom == a[2] }) else {
@@ -27,7 +33,7 @@ do {
 		case "ponts": for p in env.plugins() { print(try env.creerPont(p).path) }
 		case "sauvegarder": print(try env.sauvegarder().path)
 		default:
-			print("pontcli preparer | ajouter <fichier> | liste | ponts | sauvegarder")
+			print("pontcli initialiser | preparer | configurer | extraire <exe> | ajouter <fichier> | liste | ponts | sauvegarder")
 			exit(2)
 	}
 } catch {

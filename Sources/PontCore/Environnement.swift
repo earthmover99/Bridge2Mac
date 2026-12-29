@@ -52,9 +52,10 @@ public final class Environnement {
 
 	public var pret: Bool {
 		fm.isExecutableFile(atPath: wine.path)
-			&& fm.fileExists(
-				atPath: dossierPont.appendingPathComponent("vst2bridge-host64.exe").path
-			)
+			&& fm.fileExists(atPath: prefixe.appendingPathComponent("system.reg").path)
+			&& ["vst2bridge-host32.exe", "vst2bridge-host64.exe", "pont-natif.dylib"].allSatisfy {
+				fm.fileExists(atPath: dossierPont.appendingPathComponent($0).path)
+			}
 	}
 
 	// MARK: preparer
@@ -70,10 +71,20 @@ public final class Environnement {
 		#endif
 	}
 
+	public func initialiserSiNecessaire() throws {
+		if pret { return }
+		try fm.createDirectory(at: racine, withIntermediateDirectories: true)
+		let verrou = open(racine.appendingPathComponent("initialisation.lock").path, O_CREAT | O_RDWR, 0o600)
+		guard verrou >= 0 else { throw Erreur("Dossier de configuration inaccessible.") }
+		defer { close(verrou) }
+		guard flock(verrou, LOCK_EX) == 0 else { throw Erreur("Initialisation indisponible.") }
+		if !pret { try preparer() }
+	}
+
 	public func preparer(progres: @escaping (Double) -> Void = { _ in }) throws {
 		if Self.rosettaManque {
 			throw Erreur(
-				"Rosetta n'est pas installé. Dans le Terminal : softwareupdate --install-rosetta"
+				"Rosetta est nécessaire pour exécuter Wine sur ce Mac. Installe-le puis réessaie."
 			)
 		}
 		try fm.createDirectory(at: racine, withIntermediateDirectories: true)
@@ -83,7 +94,7 @@ public final class Environnement {
 		journal("Création de l'environnement Windows…")
 		let r = try executerWine(["wineboot", "--init"])
 		try attendreWine()
-		guard fm.fileExists(atPath: disqueC.path) else {
+		guard r.code == 0, fm.fileExists(atPath: prefixe.appendingPathComponent("system.reg").path) else {
 			throw Erreur(
 				"Wine n'a pas créé l'environnement (code \(r.code)). \(r.sortie.suffix(400))"
 			)
@@ -95,15 +106,19 @@ public final class Environnement {
 
 	// ca telecharge wine tout seul, ya rien a faire a part attendre un peu
 	private func installerWine(_ progres: @escaping (Double) -> Void) throws {
-		journal("Téléchargement de Wine \(Self.versionWine) (226 Mo)…")
-		let archive = racine.appendingPathComponent("wine.tar.xz")
-		try? fm.removeItem(at: archive)
-		try Telechargement(progres).recuperer(Self.adresseWine, vers: archive)
-		defer { try? fm.removeItem(at: archive) }
+		let locale = ressources.appendingPathComponent("wine-" + Self.versionWine + ".tar.xz")
+		let incluse = fm.fileExists(atPath: locale.path)
+		let archive = incluse ? locale : racine.appendingPathComponent(UUID().uuidString + ".tar.xz")
+		defer { if !incluse { try? fm.removeItem(at: archive) } }
+		if !incluse {
+			journal("Téléchargement de Wine \(Self.versionWine) (226 Mo)…")
+			try Telechargement(progres).recuperer(Self.adresseWine, vers: archive)
+		}
 		journal("Vérification…")
 		guard try Self.empreinte(archive) == Self.empreinteWine else {
-			throw Erreur("Le fichier de Wine n'est pas celui attendu. Il a été supprimé, réessaie.")
+			throw Erreur("Archive Wine incorrecte. Réinstalle Bridge2Mac.")
 		}
+		journal("Décompression de Wine…")
 		let provisoire = racine.appendingPathComponent("wine-provisoire")
 		try? fm.removeItem(at: provisoire)
 		try fm.createDirectory(at: provisoire, withIntermediateDirectories: true)
@@ -200,6 +215,7 @@ public final class Environnement {
 
 		var e = variables
 		let chemins = [
+			ressources.appendingPathComponent("outils").path,
 			wine.deletingLastPathComponent().path,
 			"/opt/homebrew/bin", "/usr/local/bin",
 			"/opt/homebrew/sbin", "/usr/local/sbin",
@@ -224,7 +240,9 @@ public final class Environnement {
 		journal("Composants Windows installés.")
 	}
 
-	private func trouverCommande(_ nom: String) -> URL? {
+	func trouverCommande(_ nom: String) -> URL? {
+		let inclus = ressources.appendingPathComponent("outils/" + nom)
+		if fm.isExecutableFile(atPath: inclus.path) { return inclus }
 		let systemPath = ProcessInfo.processInfo.environment["PATH"] ?? ""
 		let dossiers =
 			[
@@ -339,7 +357,7 @@ public final class Environnement {
 	}
 
 	// si le nom est deja pris ca met un 2, on ecrase jamais rien
-	private func nouveauDossier(_ nom: String) throws -> URL {
+	func destinationLibre(_ nom: String) -> URL {
 		let base = disqueC.appendingPathComponent("Program Files/VSTPlugins")
 		var d = base.appendingPathComponent(nom)
 		var n = 2
@@ -347,6 +365,11 @@ public final class Environnement {
 			d = base.appendingPathComponent("\(nom) \(n)")
 			n += 1
 		}
+		return d
+	}
+
+	private func nouveauDossier(_ nom: String) throws -> URL {
+		let d = destinationLibre(nom)
 		try fm.createDirectory(at: d, withIntermediateDirectories: true)
 		return d
 	}
@@ -378,6 +401,7 @@ public final class Environnement {
 		let programmes = fichiers.filter { ["exe", "msi"].contains($0.pathExtension.lowercased()) }
 		let installeurs = programmes.filter {
 			let n = $0.lastPathComponent.lowercased()
+			if n.hasPrefix("unins") || n.contains("uninstall") { return false }
 			return n.contains("setup") || n.contains("install")
 		}
 		guard

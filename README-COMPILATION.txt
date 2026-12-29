@@ -1,11 +1,5 @@
-Cette archive contient les sources Bridge2Mac mises à jour et un script macOS d'installation des composants dans le préfixe Wine privé de Bridge2Mac.
-
-Pour installer les composants sans reconstruire l'application :
-- ouvre une fois Bridge2Mac et crée son environnement Windows ;
-- ferme ton logiciel de musique ;
-- double-clique sur Installer-composants.command.
-
-Pour utiliser le nouveau bouton de menu intégré aux sources, reconstruis Bridge2Mac.app sur un Mac avec Xcode et mingw-w64 :
-
-    brew install mingw-w64 winetricks
-    ./construire.sh
+Prérequis de compilation sur macOS : Swift, outils Apple et Homebrew (brew install mingw-w64 winetricks cabextract innoextract sevenzip).
+Lancer ./construire.sh pour produire construit/Bridge2Mac.app et construit/Bridge2Mac.pkg.
+Ouvrir le paquet puis suivre la configuration dans Terminal. Voir COMPOSANTS-WINDOWS.md.
+La première compilation télécharge Wine et vérifie son empreinte. Les suivantes utilisent vendor/.
+Tests du paquet avec ./essais/autonome.sh et de l’extraction avec ./essais/extraction.sh.

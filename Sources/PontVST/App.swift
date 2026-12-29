@@ -23,7 +23,7 @@ final class Modele: ObservableObject {
 				self.progres = nil
 			}
 		}
-		relire()
+		faire { try $0.initialiserSiNecessaire() }
 	}
 
 	// un seul truc a la fois sinon c le bordel, et la fenetre freeze pas pendant ce temps
@@ -71,7 +71,7 @@ final class Modele: ObservableObject {
 	}
 
 	// tu glisses ton plugin et c bon il est direct dispo dans FL
-	func ajouter(_ fichiers: [URL]) {
+	func ajouter(_ fichiers: [URL], extraire: Bool = false) {
 		var selection: [URL] = []
 		for f in fichiers {
 			if Environnement.contientISO(f) {
@@ -95,13 +95,20 @@ final class Modele: ObservableObject {
 		let choix = selection
 		faire { e in
 			let avant = Set(e.plugins().map(\.dll))
+			var erreurs = [String]()
 			for f in choix {
-				try e.ajouter(f)
+				do {
+					if extraire { try e.extraire(f) } else { try e.ajouter(f) }
+				} catch {
+					erreurs.append("\(f.lastPathComponent) — \(error.localizedDescription)")
+				}
 			}
 			// les nouveaux plugins marchent direct
 			for p in e.plugins() where !avant.contains(p.dll) {
-				try e.creerPont(p)
+				do { try e.creerPont(p) }
+				catch { erreurs.append("\(p.nom) — \(error.localizedDescription)") }
 			}
+			if !erreurs.isEmpty { throw Erreur(erreurs.joined(separator: "\n")) }
 		}
 	}
 
@@ -170,6 +177,8 @@ struct Fenetre: View {
 		.toolbar {
 			if m.pret {
 				Button("Ajouter…") { choisir() }.disabled(m.occupe)
+				Button("Extraire un EXE…") { choisir(extraire: true) }.disabled(m.occupe)
+					.help("Chercher les VST2 sans lancer le programme Windows")
 				Menu("Environnement") {
 					Button("Sauvegarder") {
 						m.faire {
@@ -183,6 +192,7 @@ struct Fenetre: View {
 						}
 					}.disabled(m.sauvegardes.isEmpty)
 					Button("Voir le disque C:") { NSWorkspace.shared.open(m.env.disqueC) }
+					configuration
 					Button("Installer les composants Windows") {
 						m.faire { try $0.installerComposantsCompatibilite() }
 					}
@@ -214,15 +224,36 @@ struct Fenetre: View {
 		}
 	}
 
+	private var configuration: some View {
+		Button("Configuration avancée avec Homebrew…") {
+			guard let script = Bundle.main.url(forResource: "Installer-composants", withExtension: "command"),
+				NSWorkspace.shared.open(script) else {
+				m.erreur = "Impossible d’ouvrir le script de configuration dans Terminal."
+				return
+			}
+			m.message = "Termine la configuration dans Terminal."
+		}.disabled(m.occupe)
+	}
+
 	// la premiere page, qd ya encore rien dinstallé
 	private var accueil: some View {
 		VStack(spacing: 20) {
 			Text("Bridge2Mac").font(.largeTitle.weight(.semibold))
 			Text("Utilise tes plugins Windows sur Mac.")
-			Button("Créer l'environnement") { m.preparer() }
-				.keyboardShortcut(.defaultAction).disabled(m.occupe)
-			Text("Télécharge 226 Mo, occupe environ 1 Go.")
-				.font(.caption).foregroundColor(.secondary)
+			if m.occupe {
+				ProgressView()
+				Text("Préparation automatique du premier lancement…")
+				Text("Tu peux laisser cette fenêtre ouverte.").font(.caption)
+			} else {
+				if m.erreur != nil && Environnement.rosettaManque {
+					Button("Installer Rosetta via Apple…") {
+						if let url = Bundle.main.url(forResource: "Rosetta", withExtension: "command") {
+							NSWorkspace.shared.open(url)
+						}
+					}
+				}
+				Button("Réessayer") { m.preparer() }
+			}
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity)
 	}
@@ -300,12 +331,13 @@ struct Fenetre: View {
 		.font(.callout).padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 44)
 	}
 
-	private func choisir() {
+	private func choisir(extraire: Bool = false) {
 		let p = NSOpenPanel()
 		p.allowsMultipleSelection = true
-		p.canChooseDirectories = true
+		p.canChooseDirectories = !extraire
+		if extraire { p.allowedContentTypes = [UTType(filenameExtension: "exe") ?? .data] }
 		if p.runModal() == .OK {
-			m.ajouter(p.urls)
+			m.ajouter(p.urls, extraire: extraire)
 		}
 	}
 

@@ -1,22 +1,14 @@
-# Composants Windows dans Bridge2Mac
+# Configuration de Bridge2Mac
 
-Bridge2Mac utilise son propre préfixe Wine dans `~/Library/Application Support/PontVST/Windows`. Les composants installés ici ne sont donc pas ajoutés au préfixe Wine par défaut du Mac.
+Le paquet copie Bridge2Mac dans Applications. Il contient Wine 11.23, Winetricks, cabextract, innoextract et 7-Zip. Quand Rosetta est disponible, il prépare le disque Windows du compte actif pendant l’installation. Il ouvre ensuite Terminal pour terminer la configuration. Ferme Bridge2Mac et ton logiciel de musique, puis valide avec Entrée. Les demandes de mot de passe et les licences restent interactives. Si Terminal ne s’ouvre pas ou si tu interromps l’installation, choisis **Configuration avancée avec Homebrew** dans le menu Environnement. Si Rosetta manque, le bouton d’installation de Rosetta apparaît à l’accueil après la première tentative.
 
-## Installation immédiate
+Le script vérifie Rosetta sur Apple Silicon, installe [Homebrew](https://brew.sh/) si nécessaire, puis demande à Homebrew les outils manquants parmi Winetricks, cabextract, innoextract et sevenzip. Une connexion Internet et un système compatible avec Homebrew sont nécessaires. La configuration complète peut nécessiter plusieurs Go, notamment pour les outils de développement Apple.
 
-1. Ouvre Bridge2Mac et crée l'environnement Windows si ce n'est pas déjà fait.
-2. Ferme ton logiciel de musique et les plugins Bridge2Mac en cours d'utilisation.
-3. Double-clique sur `Installer-composants.command` et suis les indications du Terminal.
+Bridge2Mac vérifie l’empreinte de l’archive Wine intégrée et initialise son propre préfixe dans `~/Library/Application Support/PontVST/Windows`. Winetricks installe Visual C++ 6 SP6, Visual C++ 2015–2022 et les polices Microsoft de base dans ce préfixe. Certains plugins nécessitent des composants supplémentaires fournis par leur éditeur. La fin de l’installation du paquet ne garantit pas la fin de cette étape. Attends le message de réussite dans Terminal.
 
-Le script installe Winetricks avec Homebrew si nécessaire, puis lance Winetricks avec le Wine embarqué par Bridge2Mac et le bon `WINEPREFIX`. Il installe `vcrun6sp6`, `vcrun2022` et `corefonts`.
+## Choisir une méthode d’import
 
-## Nouveau bouton dans les sources
+- **Extraire un EXE** cherche des VST2 avec innoextract puis 7-Zip, sans lancer le programme. Laisse les fichiers .bin voisins en place. L’arborescence extraite est conservée pour les banques et les DLL auxiliaires.
+- **Ajouter** ou le glisser-déposer exécute l’installeur sous Wine. Utilise cette méthode pour les installateurs qui enregistrent des composants ou dont le contenu ne peut pas être extrait. N’utilise que des plugins de confiance. Le chargement du plugin exécute son code.
 
-Les sources Swift incluent également une commande **Environnement > Installer les composants Windows**. Pour obtenir ce bouton dans l'application, reconstruis Bridge2Mac sur un Mac avec Xcode et mingw-w64 :
-
-```sh
-brew install mingw-w64 winetricks
-./construire.sh
-```
-
-Ces composants améliorent la compatibilité de certains installateurs et plugins, mais ne garantissent pas que tous les logiciels Windows fonctionneront. En particulier, une erreur mentionnant `isskin.dll` peut provenir de l'installateur lui-même (fichier absent ou extraction défectueuse) et ne sera pas nécessairement corrigée par ces composants.
+Le mode extraction ne recrée pas les clés de registre, les emplacements Windows personnalisés ni les étapes d’activation de l’éditeur.

@@ -1,52 +1,44 @@
 #!/bin/bash
 set -euo pipefail
-
-ROOT="$HOME/Library/Application Support/PontVST"
-PREFIX="$ROOT/Windows"
-WINE="$ROOT/wine-11.23/Wine Devel.app/Contents/Resources/wine/bin/wine"
-WINESERVER="$(dirname "$WINE")/wineserver"
-
-export PATH="/opt/homebrew/bin:/usr/local/bin:/opt/homebrew/sbin:/usr/local/sbin:/usr/bin:/bin:${PATH:-}"
-
-pause() {
-  printf '\nAppuie sur Entrée pour fermer cette fenêtre...'
-  read -r _ || true
-}
-fail() {
-  printf '\nERREUR : %s\n' "$1"
-  pause
-  exit 1
-}
-
-BREW=""
-for candidate in /opt/homebrew/bin/brew /usr/local/bin/brew; do
-  if [[ -x "$candidate" ]]; then BREW="$candidate"; break; fi
-done
-[[ -n "$BREW" ]] || fail "Homebrew est nécessaire pour installer Winetricks. Installe Homebrew depuis https://brew.sh puis relance ce fichier."
-
-[[ -d "$PREFIX/drive_c" ]] || fail "L'environnement Windows de Bridge2Mac n'existe pas encore. Ouvre Bridge2Mac et clique d'abord sur « Créer l'environnement », puis relance ce fichier."
-[[ -x "$WINE" ]] || fail "Wine 11.23 n'a pas été trouvé dans les fichiers de Bridge2Mac : $WINE. Ouvre Bridge2Mac et vérifie que l'environnement a bien été créé."
-[[ -x "$WINESERVER" ]] || fail "Le wineserver de Bridge2Mac est introuvable : $WINESERVER."
-
-if ! command -v winetricks >/dev/null 2>&1 || ! command -v cabextract >/dev/null 2>&1; then
-  printf 'Installation de Winetricks et de ses outils nécessaires avec Homebrew...\n'
-  "$BREW" install winetricks
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+[[ "$EUID" != 0 ]] || { echo "Lance ce script depuis ta session sans sudo."; exit 1; }
+ici="$(cd "$(dirname "$0")" && pwd)"
+app="/Applications/Bridge2Mac.app/Contents"
+if [[ -x "$ici/../MacOS/pontcli" ]]; then
+	app="$(cd "$ici/.." && pwd)"
+elif [[ -x "$ici/construit/Bridge2Mac.app/Contents/MacOS/pontcli" ]]; then
+	app="$ici/construit/Bridge2Mac.app/Contents"
 fi
-
-WINETRICKS="$(command -v winetricks || true)"
-[[ -n "$WINETRICKS" ]] || fail "Winetricks n'a pas été installé correctement."
-command -v cabextract >/dev/null 2>&1 || fail "cabextract est introuvable. Essaie dans Terminal : brew install cabextract"
-
-printf '\nCe script va ajouter dans le préfixe privé de Bridge2Mac :\n'
-printf '  • Visual C++ 6 SP6\n  • Visual C++ 2015–2022\n  • Polices Microsoft de base\n\n'
-printf 'Ferme ton logiciel de musique et tous les plugins Bridge2Mac avant de continuer.\n'
-read -r -p 'Quand tout est fermé, appuie sur Entrée pour installer. (Ctrl+C pour annuler) '
-
-export WINE WINEPREFIX="$PREFIX" WINESERVER
-export WINEDEBUG="-all"
-
-"$WINETRICKS" -q vcrun6sp6 vcrun2022 corefonts
-
-printf '\nInstallation terminée dans le préfixe privé de Bridge2Mac.\n'
-printf 'Tu peux maintenant relancer Bridge2Mac et réessayer ton installateur.\n'
-pause
+[[ -x "$app/MacOS/pontcli" ]] || { echo "Installe d’abord Bridge2Mac."; exit 1; }
+echo "Configuration de Bridge2Mac pour $USER"
+echo "Outils nécessaires selon ton Mac : Rosetta, Homebrew, Winetricks, cabextract, innoextract et 7-Zip."
+echo "Wine privé, Visual C++ 6 SP6 et 2015–2022, polices Microsoft. Téléchargements et licences des éditeurs applicables."
+echo "Ferme ton logiciel de musique et Bridge2Mac. Une autorisation administrateur peut être demandée."
+read -r -p "Entrée pour continuer ou Ctrl+C pour annuler. "
+cd "$HOME"
+trap 'echo "Configuration interrompue. Vérifie le message ci-dessus puis relance Configurer les dépendances dans Bridge2Mac."' ERR
+if [[ "$(uname -m)" == arm64 ]] && ! /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; then
+	/usr/sbin/softwareupdate --install-rosetta
+fi
+if ! command -v brew >/dev/null; then
+	script="$(/usr/bin/mktemp)"
+	trap 'rm -f "$script"' EXIT
+	/usr/bin/curl -fsSL --proto '=https' --proto-redir '=https' https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh -o "$script"
+	/bin/bash "$script"
+fi
+command -v brew >/dev/null || { echo "Homebrew introuvable après installation."; exit 1; }
+manquants=()
+for outil in winetricks cabextract innoextract 7zz; do
+	if ! command -v "$outil" >/dev/null; then
+		if [[ "$outil" == 7zz ]]; then outil=sevenzip; fi
+		manquants+=("$outil")
+	fi
+done
+if (( ${#manquants[@]} )); then brew install "${manquants[@]}"; fi
+for outil in winetricks cabextract innoextract 7zz; do
+	command -v "$outil" >/dev/null || { echo "Outil manquant : $outil"; exit 1; }
+done
+unset PONT_DOSSIER PONT_CLAP
+export PONT_RESSOURCES="$app/Resources"
+"$app/MacOS/pontcli" configurer
+echo "Configuration terminée. Tu peux ouvrir Bridge2Mac."

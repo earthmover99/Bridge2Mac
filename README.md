@@ -15,9 +15,9 @@ Projet jeune, testé surtout sur un Mac M3 avec FL Studio 2026 et Nexus 2.
 
 ## Configuration requise
 
-- Mac Apple Silicon, macOS 12 ou plus récent (14.4 conseillé)
-- Rosetta : `softwareupdate --install-rosetta`
-- 1 Go libre ; Wine 11.23 (226 Mo) est téléchargé au premier lancement
+- Mac Apple Silicon. Le cœur cible macOS 12+, mais les versions incluses de cabextract et innoextract ciblent macOS 27.2 et 27.0 respectivement. Les versions antérieures ne sont pas validées.
+- Rosetta sur Apple Silicon, proposée pendant la configuration
+- Internet et plusieurs Go libres pour la configuration complète. Vérifie la [compatibilité de Homebrew](https://brew.sh/) avec ta version de macOS.
 - un logiciel de musique qui lit le CLAP : FL Studio, Bitwig Studio, REAPER…
 
 Ableton Live et Logic Pro ne lisent pas le CLAP et ne sont pas pris en charge. Les plugins VST3 non plus.
@@ -30,8 +30,9 @@ L'installeur n'est pas certifié par Apple. S'il est bloqué, va dans Réglages 
 
 ## Utilisation
 
-1. Ouvre Bridge2Mac et clique sur « Créer l'environnement ».
+1. Termine la configuration dans Terminal après l’installation du paquet. Pour la relancer, choisis « Configuration avancée avec Homebrew… » dans Bridge2Mac.
 2. Glisse un plugin (`.dll`) ou un installeur (`.exe`, `.msi`) dans la fenêtre.
+   Pour importer un VST2 sans exécuter son installeur, choisis « Extraire un EXE… ».
 3. Dans ton logiciel de musique, relance la recherche de plugins.
 
 L'interrupteur à droite d'un plugin le retire du logiciel de musique sans le désinstaller. Si un plugin réclame des composants Windows, voir [COMPOSANTS-WINDOWS.md](COMPOSANTS-WINDOWS.md).
@@ -58,13 +59,17 @@ Les fichiers sont dans `~/Library/Application Support/PontVST` et `~/Library/Aud
 
 ## Construire
 
-Il faut Xcode et mingw-w64 (`brew install mingw-w64`).
+Il faut les outils de développement Apple et Homebrew (`brew install mingw-w64 winetricks cabextract innoextract sevenzip`).
 
 ```bash
 ./construire.sh
 ```
 
-Tests : `swift test`, puis `essais/essai.sh` pour un essai complet dans un dossier provisoire.
+Le script produit `construit/Bridge2Mac.app` et `construit/Bridge2Mac.pkg`.
+
+Test du paquet et du son sur un disque Windows vierge avec `essais/autonome.sh`.
+
+Tests : `swift test`, `essais/extraction.sh`, puis `essais/essai.sh` pour un essai complet dans un dossier provisoire.
 
 ## Licence
 
