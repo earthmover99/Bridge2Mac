@@ -1,6 +1,6 @@
-// Ouvre l'interface d'un plugin dans une vue Mac, comme le fait un logiciel de musique, et enregistre ce que l'écran montre.
+// ouvre linterface dun plugin dans une fenetre mac comme FL et prend une photo
 //   fenetre <plugin.clap> <image.png> [secondes]
-// Un carré rouge est posé par-dessus le coin de l'interface : il doit la cacher.
+// ya un carré rouge posé sur le coin, il doit cacher linterface
 #import <AppKit/AppKit.h>
 #include <dlfcn.h>
 #include "../pont/clap/clap.h"
@@ -36,7 +36,7 @@ static int	photo(NSWindow *w, const char *nom)
 {
 	CGImageRef	(*f)(CGRect, uint32_t, uint32_t, uint32_t) = dlsym(
 		RTLD_DEFAULT, "CGWindowListCreateImage");
-	// cette fenêtre seule
+	// juste cette fenetre
 	CGImageRef	i = f ? f(CGRectNull, 1 << 3, (uint32_t)w.windowNumber, 1) : 0;
 	if (!i)
 		return 0;

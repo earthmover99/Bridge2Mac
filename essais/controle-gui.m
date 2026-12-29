@@ -1,5 +1,6 @@
-// Petit hôte CLAP : charge un plugin créé par PontVST, joue une note et mesure le son et le temps de calcul.
-//   hote <plugin.clap>        code 0 = chargé et traité sans erreur
+// charge un plugin, teste sa fenetre, joue une note et regarde le son et le
+// temps de calcul
+//   hote <plugin.clap>        code 0 = tout est bon
 #import <AppKit/AppKit.h>
 #include <dlfcn.h>
 #include <math.h>

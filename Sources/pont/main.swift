@@ -1,8 +1,7 @@
-// Version en ligne de commande, pour les essais automatiques et le dépannage.
+// la meme chose que lappli mais dans le terminal, c pour tester et depanner
 import Foundation
 import PontCore
 
-// la meme chose que lappli mais dans le terminal, c surtout pour tester
 let a = CommandLine.arguments
 let ressources =
 	ProcessInfo.processInfo.environment["PONT_RESSOURCES"].map { URL(fileURLWithPath: $0) }

@@ -1,5 +1,5 @@
-// x87dll.c - functions in x87 code for x87test.c. Each takes n values and gives
-// n results.
+// x87dll.c : des fonctions en x87 pour x87test.c. chacune prend n valeurs et en
+// rend n
 #define X __declspec(dllexport) __attribute__((noinline))
 
 X	float leaf(float a, float b)
@@ -111,7 +111,7 @@ X	void t_switch(const float *in, float *out, int n)
 	}
 }
 
-// functions that return with another mode than they were called with
+// des fonctions qui changent le mode de calcul avant de revenir
 X	int mode_get(void)
 {
 	unsigned short	c;
@@ -142,9 +142,9 @@ X	void t_mode(const float *in, float *out, int n)
 	mode_set(old);
 }
 
-// the shape of _ftol2_sse and _CIpow of Microsoft's library: x87.h knows them
-// by their first bytes it returns this double, or pi with all the 64 bits x87
-// has
+// la meme forme que _ftol2_sse et _CIpow de microsoft, x87.h les reconnait a
+// leurs premiers octets.
+// ca renvoie ce double, ou pi avec les 64 bits du x87
 int		lib_flag = 1;
 double	lib_value = 1.2345678901234567;
 __asm__(
@@ -169,7 +169,7 @@ static inline int	lib_ftol(double x)
 	return r;
 }
 
-// p - rest is not 0 when p has more bits than a double
+// p - rest fait pas 0 qd p a plus de bits quun double
 X	void t_lib(const float *in, float *out, int n)
 {
 	static const float	base = 3.7f;
@@ -185,7 +185,7 @@ X	void t_lib(const float *in, float *out, int n)
 	}
 }
 
-// singles go in, a double comes back: it must not be cut to a single
+// des floats rentrent, un double ressort : faut pas le couper en float
 X	void t_type(const float *in, float *out, int n)
 {
 	static const volatile float	base = 3.7f, one = 1;
@@ -204,7 +204,8 @@ X	void t_tiny(const float *in, float *out, int n)
 	}
 }
 
-// the comparison's result is looked at only after a jump that uses older flags
+// on regarde le resultat de la comparaison quapres un saut qui se sert des
+// anciens flags
 X	void t_flags(const float *in, float *out, int n)
 {
 	for (int i = 0; i < n; i++)
@@ -220,7 +221,8 @@ X	void t_flags(const float *in, float *out, int n)
 	}
 }
 
-// plugins reach their functions through tables of pointers (virtual functions)
+// les plugins trouvent leurs fonctions avec des tables de pointeurs (fonctions
+// virtuelles)
 __declspec(dllexport) void *table[] = {(void *)t_filter, (void *)t_clip,
 	(void *)t_int, (void *)t_calls, (void *)t_deep, (void *)t_misc,
 	(void *)t_switch, (void *)t_mode, (void *)t_lib, (void *)t_tiny,

@@ -1,10 +1,12 @@
-// testclap.c - a minimal CLAP host for the tests of the CLAP bridge.
-//   Windows (built as 32-bit and 64-bit): testclap.exe <name>_xNN.clap
-//     The .clap loads the VST2 bridge <name>_xNN.dll next to it, which runs test/fakevst.c in the other bitness.
-//   Linux (native):  testclap <name>.clap <Fake32|Fake64> [floating]
-//     The .clap runs <name>.dll next to it under Wine. Editor: embedded into an X11 window, or (floating) the macOS
-//     variant of the CLAP built on Linux with -DVB_FLOATING_GUI.
-// Exit code = number of failures.
+// testclap.c : un mini logiciel CLAP pour tester le pont.
+//   windows (en 32 et en 64 bits) : testclap.exe <nom>_xNN.clap
+//     le .clap charge le pont <nom>_xNN.dll a coté, qui lance test/fakevst.c
+//     dans lautre nombre de bits.
+//   linux :  testclap <nom>.clap <Fake32|Fake64> [floating]
+//     le .clap lance <nom>.dll a coté avec wine. linterface est dans une
+//     fenetre X11, ou a part (floating, la version mac compilée sur linux avec
+//     -DVB_FLOATING_GUI).
+// code de sortie = combien ya derreurs
 #ifdef _WIN32
 	#define WIN32_LEAN_AND_MEAN
 	#include <windows.h>
@@ -174,7 +176,7 @@ static void	h_callback(const clap_host_t *h)
 	InterlockedIncrement(&n_callback);
 }
 
-// events in and out
+// les evenements qui entrent et qui sortent
 typedef struct
 {
 	clap_input_events_t			in;
@@ -335,13 +337,13 @@ static void	*load_entry(const char *path)
 	return m ? dlsym(m, "clap_entry") : 0;
 }
 #endif
-// what Woof! checks (src/i_clapmusic.c) with an old instrument plugin: no synth
-// flag, no effCanDo answers, no audio inputs, 4 outputs. Woof! only offers
-// plugins with the features instrument + synthesizer + stereo, a MIDI note
-// input and a stereo first output port, and gives only that port to process.
+// ce que Woof! regarde (src/i_clapmusic.c) avec un vieil instrument : pas
+// marqué synth, pas de effCanDo, pas dentrée audio, 4 sorties. Woof! montre que
+// les plugins instrument + synthesizer + stereo, avec une entrée MIDI et une
+// premiere sortie stereo, et il donne que cette sortie la
 static int	plain_test(const char *path)
 {
-	PUTENV_PLAIN();	// inherited by the helper that runs fakevst
+	PUTENV_PLAIN();	// le lecteur qui lance fakevst le recoit aussi
 	printf("host is %d-bit, CLAP %s, plugin without synth flag and effCanDo\n",
 		(int)sizeof(void *) * 8, path);
 	const clap_plugin_entry_t	*entry = (const clap_plugin_entry_t *)load_entry(
@@ -420,7 +422,7 @@ static int	plain_test(const char *path)
 }
 
 #ifndef _WIN32
-// X11: the window of the helper with this title (WM_NAME), searched from w
+// X11 : cherche la fenetre du lecteur qui a ce titre (WM_NAME) en partant de w
 static xcb_window_t	x_find(
 	xcb_connection_t *c, xcb_window_t w, const char *title, int depth)
 {
@@ -622,8 +624,8 @@ int	main(int argc, char **argv)
 		"CLAP note event (velocity 0.5): %f", outL[20]);
 	CHECK(o.nvalues == 0, "the host's own change is not sent back");
 
-	// editor: nested sizeWindow inside effEditOpen, then begin/automate/end and
-	// sizeWindow from the plugin's GUI
+	// linterface : change de taille pendant effEditOpen, puis
+	// begin/automate/end et encore un changement de taille
 	const clap_plugin_gui_t	*g = pl->get_extension(pl, CLAP_EXT_GUI);
 	uint32_t				gw = 0, gh = 0;
 #ifdef _WIN32
@@ -718,7 +720,7 @@ int	main(int argc, char **argv)
 		pump(pl, 300);
 		CHECK(fw && x_viewable(xc, fw), "the window is visible again");
 		g->destroy(pl);
-		// the plugin's GUI still changed parameter 2 meanwhile
+		// entre temps linterface du plugin a encore changé le reglage 2
 	}
 	xcb_disconnect(xc);
 #endif
@@ -735,7 +737,7 @@ int	main(int argc, char **argv)
 	DestroyWindow(w);
 #endif
 
-	// state: the plugin's chunk
+	// la sauvegarde du plugin
 	const clap_plugin_state_t	*st = pl->get_extension(pl, CLAP_EXT_STATE);
 	static Mem					mem;
 	clap_ostream_t				os = {&mem, m_write};
@@ -746,8 +748,8 @@ int	main(int argc, char **argv)
 	mem.pos = 0;
 	mem.buf[0] ^= 1;
 	CHECK(!st->load(pl, &is), "state with a wrong header is refused");
-	// a chunk larger than a frame (64 KB) goes through a mapping (Windows) or a
-	// file (Linux / macOS) of its own
+	// une sauvegarde trop grosse pour un appel (64 Ko) passe par un mapping
+	// (windows) ou un fichier (linux / mac)
 	{
 		uint32_t	big = 200 * 1024, hdr[5] = {0x4C434256u, 1, 1, 0, 200 * 1024};
 		memset(&mem, 0, sizeof mem);
@@ -766,7 +768,7 @@ int	main(int argc, char **argv)
 			same, "state save gives the 200 KB chunk back (%u bytes)", mem.len);
 	}
 
-	// a second instance next to the first (its own helper)
+	// un deuxieme plugin a coté du premier (avec son lecteur a lui)
 	const clap_plugin_t	*pl2 = f->create_plugin(f, &host, d->id);
 	CHECK(pl2 && pl2->init(pl2) && pl2->activate(pl2, 48000, 1, 512),
 		"second instance");

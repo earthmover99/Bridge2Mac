@@ -1,5 +1,5 @@
 #!/bin/bash
-# Construit « Bridge2Mac.app » dans construit/. Il faut Xcode et mingw-w64 (brew install mingw-w64).
+# fabrique Bridge2Mac.app dans construit/. faut xcode et mingw-w64 (brew install mingw-w64)
 set -euo pipefail
 cd "$(dirname "$0")"
 command -v x86_64-w64-mingw32-gcc >/dev/null || { echo "Il manque mingw-w64 : brew install mingw-w64"; exit 1; }
@@ -28,7 +28,7 @@ cat > "$APP/Contents/Info.plist" <<'P'
 </dict></plist>
 P
 # jenleve mon nom du fichier, pas besoin que tout le monde le voie
-strip -S "$APP/Contents/MacOS/PontVST" "$APP/Contents/MacOS/pontcli"   # sans cela, le binaire contient le chemin du dossier personnel
+strip -S "$APP/Contents/MacOS/PontVST" "$APP/Contents/MacOS/pontcli"
 codesign --force --sign - "$APP/Contents/Resources/vst2bridge-macos"
 codesign --force --sign - "$APP/Contents/Resources/pont-natif.dylib"
 codesign --force --sign - "$APP/Contents/MacOS/pontcli"

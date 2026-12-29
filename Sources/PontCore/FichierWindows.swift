@@ -1,7 +1,6 @@
 import Foundation
 
 // regarde dans le fichier si c un vrai VST2 et si c du 32 ou 64 bits
-/// Ce qu'il faut savoir d'un .dll Windows : 32 ou 64 bits, et est-ce un plugin VST2 ?
 public struct FichierWindows: Equatable {
 	public let bits: Int
 	public let exports: Set<String>

@@ -1,6 +1,7 @@
-// testhost.c - a minimal VST2 host for the bridge tests (built as 32-bit and
-// 64-bit):  testhost.exe <bridge.dll> Loads the bridge around test/fakevst.c
-// and checks every path of the protocol. Exit code = number of failures.
+// testhost.c : un mini logiciel VST2 pour tester le pont (en 32 et en 64 bits)
+// :  testhost.exe <pont.dll>
+// charge le pont avec test/fakevst.c derriere et teste tout. code de sortie =
+// combien ya derreurs
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdio.h>
@@ -28,7 +29,8 @@ static volatile LONG	n_version, n_iochanged, n_gettime, n_midiout, n_sizewin,
 	n_automate1, n_automate2, n_begin, n_end;
 static volatile LONG	last_w, last_h;
 static VstTimeInfo		ti;
-static int				g_rate = 44100;	// what audioMasterGetSampleRate answers
+// ce que audioMasterGetSampleRate repond
+static int				g_rate = 44100;
 
 static intptr_t VSTCALL	master(
 	AEffect *e, int32_t op, int32_t i, intptr_t v, void *p, float o)
@@ -232,7 +234,7 @@ int	main(int argc, char **argv)
 		"audioMasterIOChanged inside effMainsChanged, initialDelay = %d",
 		fx->initialDelay);
 
-	// audio with a note-on at frame 100 and a SysEx
+	// du son avec une note a lechantillon 100 et un SysEx
 	for (int i = 0; i < 12000; i++)
 	{
 		inL[i] = 0.2f;
@@ -269,7 +271,7 @@ int	main(int argc, char **argv)
 	CHECK(fx->getParameter(fx, 1) == 0.5f, "SysEx reached the plugin");
 	CHECK(n_gettime > 0, "audioMasterGetTime from the plugin's audio thread");
 	CHECK(n_midiout == 1, "MIDI out of the plugin (audioMasterProcessEvents)");
-	// longer than a piece of the bridge
+	// plus long quun bout du pont
 	fx->processReplacing(fx, in, out, 10000);
 	CHECK(fabsf(outL[9999] - 1.1f) < 1e-6f && fabsf(outR[5000] - 0.9f) < 1e-6f,
 		"long block (split by the bridge)");
@@ -296,7 +298,7 @@ int	main(int argc, char **argv)
 	printf("      2000 process calls of 64 frames: %lu ms (%.1f us each)\n", dt,
 		dt * 1000.0 / 2000);
 
-	// chunks: small (inside a frame) and large (own mapping)
+	// les sauvegardes : petite (dans lappel) et grosse (a part)
 	void		*cp = 0;
 	intptr_t	n = fx->dispatcher(fx, effGetChunk, 0, 0, &cp, 0);
 	CHECK(n == 16 && cp && ((unsigned char *)cp)[3] == 21,
@@ -311,12 +313,12 @@ int	main(int argc, char **argv)
 	CHECK(n == (intptr_t)sizeof big && cp && !memcmp(cp, big, sizeof big),
 		"effGetChunk large returns the same data");
 
-	// a callback from a thread of the plugin's own
+	// un appel depuis un thread du plugin
 	fx->dispatcher(fx, effSetProgram, 0, 99, 0, 0);
 	CHECK(
 		n_automate1 == 1, "callback from another plugin thread (aux channel)");
 
-	// editor
+	// linterface
 	WNDCLASSA	wc;
 	memset(&wc, 0, sizeof wc);
 	wc.lpfnWndProc = DefWindowProcA;
@@ -352,8 +354,8 @@ int	main(int argc, char **argv)
 	fx->dispatcher(fx, effMainsChanged, 0, 0, 0, 0);
 	fx->dispatcher(fx, effClose, 0, 0, 0, 0);
 
-	// the host's sample rate reaches the plugin unchanged, whatever it is (no
-	// conversion in the bridge)
+	// le sample rate du logiciel arrive tel quel au plugin (le pont convertit
+	// rien)
 	{
 		static const int	rates[] = {32000, 22050, 44100, 96000};
 		for (unsigned k = 0; k < sizeof rates / sizeof rates[0]; k++)

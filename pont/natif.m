@@ -1,17 +1,23 @@
-// natif.m (PontVST) - pont-natif.dylib: the few things the helper needs from macOS itself. The CLAP loads it into the
-// helper's Wine process (DYLD_INSERT_LIBRARIES). It does nothing until the helper names one of its threads, which Wine
-// passes on to pthread_setname_np:
-//   "PontVST"        no icon in the Dock and no App Nap: the host's window stands for the plugin
-//   "PontVST audio <address> <flag>"  the calling thread gets the real-time policy macOS uses for audio. Wine leaves it far below the
-//                    host's audio threads, which then wait several times longer than the plugin computes. The address
-//                    (hex) is that of the two signal words of the audio channel: { to the bridge, to the helper }.
-//                    From then on a Sleep of more than a million seconds on this thread means: wake the bridge, then
-//                    wait for the next signal (or 300 ms). Between a signal and the next wait the thread is in an audio
-//                    work interval: without it macOS sees a small load, slows the core down and each block takes twice as
-//                    long. Wine turns Sleep into one nanosleep, without wineserver.
-//   "PontVST vue <address>"  offer the picture of the editor window named in that VbView (protocol.h) to the host and make
-//                    the window itself invisible; 0: the window is about to be destroyed
-//   "PontVST fin"    the audio thread is about to end
+// natif.m (pont-natif.dylib) : les trucs que seul macOS peut faire pour nous.
+// le CLAP la charge dans wine (DYLD_INSERT_LIBRARIES). elle fait rien tant que
+// le lecteur donne pas un nom special a un thread (ca passe par
+// pthread_setname_np) :
+//   "PontVST"        pas dicone dans le dock et macOS endort pas le plugin
+//   "PontVST audio <adresse> <flag>"
+//                    le thread devient prioritaire pour le son, wine le laisse
+//                    trop bas sinon. ladresse (en hexa) c les deux mots des
+//                    signaux : { vers le pont, vers le lecteur }.
+//                    apres ca un Sleep de plus dun million de secondes veut
+//                    dire : reveille le pont puis attend le prochain signal
+//                    (300 ms max). entre un signal et lattente suivante on dit
+//                    a macOS quon bosse, sinon il ralentit le coeur et chaque
+//                    bloc prend 2 fois plus de temps. wine fait un seul
+//                    nanosleep avec ca, sans passer par wineserver
+//   "PontVST vue <adresse>"
+//                    donne limage de la fenetre (VbView dans protocol.h) a FL
+//                    et rend la vraie fenetre invisible. 0 = la fenetre va etre
+//                    detruite
+//   "PontVST fin"    le thread audio va sarreter
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
@@ -30,14 +36,15 @@ static BOOL	hidden;
 
 static BOOL	pont_set_policy(id self, SEL s, NSInteger policy)
 {
-	hidden = policy == 0;	// Regular (Dock icon, menu bar) -> Accessory
+	// normal (icone dans le dock, barre de menu) -> accessoire
+	hidden = policy == 0;
 	return ((BOOL (*)(id, SEL, NSInteger))set_policy)(
 		self, s, hidden ? 1 : policy);
 }
 
 static IMP	get_policy;
 
-// Wine asks before each window; it must not try again
+// wine demande avant chaque fenetre, faut pas quil reessaye
 static NSInteger	pont_get_policy(id self, SEL s)
 {
 	return hidden ? 0 : ((NSInteger (*)(id, SEL))get_policy)(self, s);
@@ -79,8 +86,8 @@ static int	(*sync_wait)(void *, uint64_t, size_t, uint32_t, uint32_t, uint64_t);
 static int									(*sync_wake)(void *, size_t, uint32_t);
 static __thread volatile uint32_t			*words;
 static __thread uint32_t					seen;
-// tells macOS when the work starts and must end, so that
-// it does not run the core slowly because the load looks small
+// dit a macOS qd on commence a bosser et qd faut avoir fini, sinon il croit
+// quon fout rien et il ralentit le coeur
 static __thread os_workgroup_interval_t		interval;
 static __thread int							working;
 static __thread os_workgroup_join_token_s	token;
@@ -111,7 +118,7 @@ static int	pont_nanosleep(const struct timespec *t, struct timespec *rest)
 
 static void	direct(uintptr_t address, volatile int32_t *flag)
 {
-	// macOS 14.4
+	// macOS 14.4 ou plus
 	*(void **)&sync_wait = dlsym(
 		RTLD_DEFAULT, "os_sync_wait_on_address_with_timeout");
 	*(void **)&sync_wake = dlsym(RTLD_DEFAULT, "os_sync_wake_by_address_any");
@@ -131,12 +138,12 @@ static void	direct(uintptr_t address, volatile int32_t *flag)
 		interval = w;
 	mach_timebase_info_data_t	tb;
 	mach_timebase_info(&tb);
-	// 2 ms: soon enough for small buffers and several plugins in a row
+	// 2 ms, assez court pour les petits buffers et plusieurs plugins a la suite
 	deadline = (uint64_t)(2e6 * tb.denom / tb.numer);
 	__atomic_store_n(flag, 2, __ATOMIC_SEQ_CST);
 }
 
-// a thread must not end inside a work interval
+// faut pas que le thread sarrete pendant quil est encore en train de bosser
 static void	audio_end(void)
 {
 	if (working && os_workgroup_interval_finish(interval, NULL) == 0)
@@ -153,8 +160,7 @@ static void	audio(void)
 	mach_timebase_info_data_t	tb;
 	mach_timebase_info(&tb);
 	double									ms = 1e6 * tb.denom / tb.numer;
-	// at most 5 ms of work, done within 10 ms; no fixed period, the host
-	// decides when
+	// 5 ms de boulot max, fini en 10 ms. pas de rythme fixe, c FL qui decide
 	thread_time_constraint_policy_data_t	t = {
 		0, (uint32_t)(5 * ms), (uint32_t)(10 * ms), 1};
 	thread_policy_set(pthread_mach_thread_np(pthread_self()),
@@ -162,7 +168,7 @@ static void	audio(void)
 		THREAD_TIME_CONSTRAINT_POLICY_COUNT);
 }
 
-// ---- the editor inside the host's window
+// ---- linterface dans la fenetre de FL
 
 @interface CAContext : NSObject
 + (instancetype)contextWithCGSConnection:(uint32_t)c options:(NSDictionary *)o;
@@ -176,10 +182,10 @@ static void	audio(void)
 static VbView		*view;
 static NSWindow		*window;
 static CAContext	*context;
-static CALayer		*mirror;	// main thread only
+static CALayer		*mirror;	// que dans le thread principal
 static NSTimer		*follow;
 
-// same picture (an IOSurface or an image), no copy
+// la meme image, on la copie pas
 static void	mirror_update(CALayer *from)
 {
 	[CATransaction begin];
@@ -188,8 +194,8 @@ static void	mirror_update(CALayer *from)
 		0, 0, from.bounds.size.width, from.bounds.size.height);
 	mirror.position = CGPointMake(0, 0);
 	mirror.contentsScale = from.contentsScale;
-	// the surface can be larger than the window; the rest is at its bottom and
-	// right
+	// limage peut etre plus grande que la fenetre, le reste depasse en bas et a
+	// droite
 	mirror.contentsGravity = @"topLeft";
 	mirror.masksToBounds = YES;
 	mirror.contentsRect = from.contentsRect;

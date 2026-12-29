@@ -1,7 +1,7 @@
-// vst2.h - the VST 2.4 declarations VST2Bridge needs, written from the public
-// interface description (no Steinberg SDK file is used). Pointer-sized fields
-// use intptr_t, so the same header gives the right layout for 32-bit and 64-bit
-// builds.
+// vst2.h : les declarations VST 2.4 quil nous faut, ecrites a partir de la
+// description publique (aucun fichier du SDK de Steinberg).
+// les champs de la taille dun pointeur sont en intptr_t, comme ca le meme
+// fichier marche en 32 et en 64 bits
 #ifndef VB_VST2_H
 #define VB_VST2_H
 #include <stdint.h>
@@ -27,7 +27,7 @@ struct AEffect
 {
 	int32_t				magic;	// kEffectMagic
 	DispatcherProc		dispatcher;
-	// accumulating (deprecated, still called by some hosts)
+	// qui additionne (vieux truc mais ya encore des logiciels qui lappellent)
 	ProcessProc			process;
 	SetParameterProc	setParameter;
 	GetParameterProc	getParameter;
@@ -56,7 +56,7 @@ enum
 };
 
 enum
-{	// dispatcher opcodes (host -> plugin)
+{	// commandes du dispatcher (logiciel -> plugin)
 	effOpen = 0,
 	effClose,
 	effSetProgram,
@@ -140,7 +140,7 @@ enum
 };
 
 enum
-{	// audioMaster opcodes (plugin -> host)
+{	// commandes audioMaster (plugin -> logiciel)
 	audioMasterAutomate = 0,
 	audioMasterVersion,
 	audioMasterCurrentId,
@@ -213,7 +213,7 @@ typedef struct
 {
 	int32_t		numEvents;
 	intptr_t	reserved;
-	VstEvent	*events[2];	// events[] really has numEvents entries
+	VstEvent	*events[2];	// en vrai ya numEvents cases dans events[]
 } VstEvents;
 
 typedef struct
@@ -232,15 +232,14 @@ typedef struct
 } VstMidiSysexEvent;
 
 typedef struct
-{	// 88 bytes, no pointers
+{	// 88 octets, pas de pointeurs
 	double	samplePos, sampleRate, nanoSeconds, ppqPos, tempo, barStartPos,
 		cycleStartPos, cycleEndPos;
 	int32_t	timeSigNumerator, timeSigDenominator, smpteOffset, smpteFrameRate,
 		samplesToNextClock, flags;
 } VstTimeInfo;
 
-// sizes of the structures passed by pointer that contain no pointers (identical
-// for 32 and 64 bits)
+// la taille des structures sans pointeurs dedans (pareil en 32 et en 64 bits)
 #define VST_PIN_PROPERTIES_SIZE 128   // effGet{Input,Output}Properties
 #define VST_PARAM_PROPERTIES_SIZE 152 // effGetParameterProperties
 // effGetMidiProgramName, effGetCurrentMidiProgram
@@ -249,7 +248,7 @@ typedef struct
 #define VST_MIDI_KEY_NAME_SIZE 80    // effGetMidiKeyName
 // effBeginLoadBank, effBeginLoadProgram
 #define VST_PATCH_CHUNK_INFO_SIZE 64
-#define VST_SPEAKER_PROPS_SIZE 112 // one VstSpeakerProperties
-// VstSpeakerArrangement: type, numChannels, then speakers[] (at least 8)
+#define VST_SPEAKER_PROPS_SIZE 112 // un seul VstSpeakerProperties
+// VstSpeakerArrangement : type, numChannels, puis speakers[] (au moins 8)
 #define VST_SPEAKER_ARR_HEADER 8
 #endif

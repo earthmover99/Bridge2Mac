@@ -1,26 +1,39 @@
-// x87.h (PontVST) - 32-bit plugins on Apple Silicon: Rosetta runs x87 instructions in software, about 20 times slower
-// than SSE2. Old plugins compute all their sound with x87, so one note can need more than the time there is.
-// x87_accelerate() makes, in memory only, an SSE2 copy of the x87 functions of a loaded DLL and puts a jump to the copy
-// at the start of each function. The file on disk is never changed. PONT_X87=0 in the environment turns it off.
+// x87.h : les vieux plugins 32 bits sur les mac M1 M2 M3 etc. rosetta fait le
+// x87 a peu pres 20 fois plus lentement que le SSE2, et les vieux plugins font
+// tout leur son avec, du coup une seule note peut suffire a tout faire craquer.
+// x87_accelerate() fait une copie SSE2 des fonctions x87 du plugin, que en
+// memoire, et met un saut vers la copie au debut de chaque fonction. le fichier
+// du plugin on y touche jamais. PONT_X87=0 pour couper.
 //
-// How it stays correct:
-//  - The control word is read at each entry. Windows' normal setting (53 bits, nearest) is what SSE2 doubles do. Some
-//    plugins (Nexus) set 24 bits and "truncate" while they render: each function has one copy for each of the two, and
-//    one with the original x87 code for other settings. The results are the same as those of x87, bit for bit, except
-//    for values outside the range of a float or double (denormals, overflow) and for what sin, pow ... keep beyond a double.
-//  - Within a function the depth of the x87 stack is known at each instruction; stack slot k lives in xmm<k> (k < 6)
-//    or in a thread-local double. Around calls and for the rare instructions without an SSE2 form (fsin, fscale ...)
-//    the live values go back to the real x87 stack, so callers and callees see what they expect.
-//  - In "24 bits, truncate" mode the values that are exact singles (nearly all: results are rounded to 24 bits) are kept
-//    as singles and computed with addss, mulss ... That gives the same bits with a third of the instructions.
-//  - In that mode translated functions call each other's "inner" copy directly: the mode is known and a result comes back
-//    in xmm0 instead of on the x87 stack.
-//  - A called function may return with another mode than it was called with (Nexus has some that do). So the copies look
-//    at the control word again after each call; if it is not theirs, the function goes on in its raw x87 copy, which is
-//    right in every mode. The same when it returns a value with more bits than a double (pow, sin ...). Inner copies cannot do that: only functions that call nothing but inner copies have one.
-//  - Code that uses the flags across the start of a function or a comparison gets them back (pushfl, popfl).
-//  - A function with anything not understood (unknown depth, status word used in an unusual way, SSE code ...) is
-//    left as it is. The original code stays complete behind the jump, so jumps into its middle keep working.
+// comment ca reste bon :
+//  - on lit le mode de calcul a chaque entree. le mode normal de windows (53
+//    bits, au plus proche) c ce que le SSE2 fait deja. ya des plugins (nexus)
+//    qui passent en 24 bits "tronqué" : du coup chaque fonction a une copie
+//    pour chacun des deux, et une avec le x87 dorigine pour les autres modes.
+//    le resultat est le meme au bit pres, sauf les valeurs qui depassent un
+//    float ou un double (denormaux, trop grand) et ce que sin, pow ... gardent
+//    en plus dun double.
+//  - dans une fonction on sait toujours combien ya de trucs sur la pile x87. la
+//    case k est dans xmm<k> (k < 6) ou dans un double a part. autour des appels
+//    et pour les rares instructions que le SSE2 a pas (fsin, fscale ...) on
+//    remet tout sur la vraie pile x87, comme ca les autres fonctions voient ce
+//    quelles attendent.
+//  - en "24 bits tronqué" les valeurs qui tiennent pile dans un float (presque
+//    toutes) restent en float, avec addss, mulss ... c les memes bits avec 3
+//    fois moins dinstructions.
+//  - dans ce mode nos fonctions sappellent direct entre elles (copie "inner") :
+//    on connait le mode et le resultat revient dans xmm0 au lieu de la pile
+//    x87.
+//  - une fonction appelée peut changer le mode (nexus le fait). du coup on le
+//    relit apres chaque appel, et si c plus le bon on continue dans la copie
+//    x87 dorigine, qui est bonne tout le temps. pareil si elle renvoie plus de
+//    bits quun double (pow, sin ...). les copies inner peuvent pas faire ca,
+//    donc yen a que pour les fonctions qui appellent que des copies inner.
+//  - si le code se sert des flags autour dune entree ou dune comparaison on les
+//    remet (pushfl, popfl).
+//  - si on comprend pas tout dans une fonction (pile pas claire, mot detat
+//    utilisé bizarrement, du SSE ...) on y touche pas. le code dorigine reste
+//    entier derriere le saut, donc si un truc saute au milieu ca marche encore.
 #ifndef PONT_X87_H
 #define PONT_X87_H
 #include <windows.h>
@@ -43,7 +56,7 @@ static int	x87_accelerate(HMODULE dll, X87Stats *s)
 #else
 
 	#define X8_MAXINS 16384
-	#define X8_REGS 6 // slots held in xmm0..5; xmm6 and xmm7 are scratch
+	#define X8_REGS 6 // les cases dans xmm0..5, xmm6 et xmm7 c le brouillon
 
 enum
 {
@@ -70,10 +83,10 @@ enum
 
 typedef struct
 {
-	uint32_t	addr, target;	// target: of a direct branch or call
-	// op: the (last) opcode byte; modrm: valid if has_modrm
+	uint32_t	addr, target;	// target : la ou va le saut ou lappel direct
+	// op : le (dernier) octet de linstruction. modrm : bon que si has_modrm
 	uint8_t		len, kind, op, modrm;
-	uint8_t		opoff, has_modrm, two, pfx;	// opoff: offset of op; two: 0F xx
+	uint8_t		opoff, has_modrm, two, pfx;	// opoff : ou est op. two : 0F xx
 } X8Ins;
 
 enum
@@ -83,7 +96,7 @@ enum
 	XM_RAW
 };
 
-// translated; has an inner copy; returns a value; as a single
+// traduite, a une copie inner, renvoie une valeur, en float
 enum
 {
 	XP_OK = 1,
@@ -97,23 +110,24 @@ enum
 	X8_MAXLINK = 65536
 };
 
-// truncate; denormals are kept, as x87 does (they cost nothing on Apple
-// Silicon)
+// tronqué. on garde les denormaux comme le x87 (ca coute rien sur les puces
+// apple)
 static const uint32_t	x8_mxcsr_trunc = 0x7F80;
 
 typedef struct
 {
 	X8Ins	i;
-	int8_t	depth, delta;	// depth before; delta: of a call
-	// unknown: delta is a guess; fused: fcom / fnstsw pair (1 adjacent, 2
-	// apart)
+	// depth : la pile avant. delta : ce quun appel change
+	int8_t	depth, delta;
+	// unknown : delta est deviné. fused : une paire fcom / fnstsw (1 collés, 2
+	// separés)
 	uint8_t	unknown, is_target, fused;
-	int		last;	// last guessed call on the path to here
-	// truncate mode: bit k = slot k holds a single (before the instruction); -1
-	// not reached
+	int		last;	// le dernier appel deviné avant darriver ici
+	// en mode tronqué : bit k = la case k est un float (avant linstruction), -1
+	// pas atteint
 	int		ty;
 	uint8_t	*out;
-	uint8_t	*post;	// raw copy: right after this call
+	uint8_t	*post;	// copie dorigine : juste apres cet appel
 } X8Node;
 
 typedef struct
@@ -131,35 +145,36 @@ typedef struct
 typedef struct
 {
 	uint8_t		*base;
-	uint32_t	lo, hi;	// the code section
-	uint8_t		*tag;	// per byte: XT_*
-	// per byte: 0 not analysed, 1 in progress, 2 failed, 10 + delta
+	uint32_t	lo, hi;	// la partie code
+	uint8_t		*tag;	// par octet : XT_*
+	// par octet : 0 pas regardé, 1 en cours, 2 raté, 10 + delta
 	int8_t		*memo;
-	int32_t		*map;	// per byte: node of the current walk + 1
+	int32_t		*map;	// par octet : le noeud du parcours en cours + 1
 	X8Node		*n;
 	int			nn;
-	// results of a walk; ret: -100 none, -101 unknown
+	// ce que le parcours a trouvé. ret : -100 rien, -101 on sait pas
 	int			minimum, ret, fpu, has_cw;
 	uint32_t	fail_site;
 	X8Flip		flip[64];
 	int			nflip;
-	uint8_t		*out, *p, *end;	// generated code
+	uint8_t		*out, *p, *end;	// le code quon fabrique
 	X8Fix		*fix;
 	int			nfix;
-	// fs offset of 5 doubles: slots 6, 7, two temporaries, saved state
+	// ou sont nos 5 doubles (depuis fs) : cases 6 et 7, deux temporaires, letat
+	// gardé
 	uint32_t	tls;
-	int			keep;	// the flags are in use at the entry
-	// copy being made: XM_*; typed: n[].ty is valid; inner: called by other
-	// copies
+	int			keep;	// on se sert des flags a lentree
+	// mode : la copie quon fait (XM_*). typed : n[].ty est bon. inner : dautres
+	// copies lappellent
 	int			mode, typed, inner;
-	uint32_t	*map2;	// per byte: address of the inner copy
-	uint8_t		*plan;	// per byte: XP_* of the function that starts there
-	// jumps to the raw copy after a call that changed the mode; target: index
-	// in n
+	uint32_t	*map2;	// par octet : ladresse de la copie inner
+	uint8_t		*plan;	// par octet : les XP_* de la fonction qui commence la
+	// les sauts vers la copie dorigine apres un appel qui a changé le mode.
+	// target : la position dans n
 	X8Fix		*back;
 	int			nback;
 	X8Fix		*link;
-	int			nlink;	// calls of inner copies
+	int			nlink;	// les appels de copies inner
 } X8;
 
 static const __attribute__((aligned(16))) uint64_t x8_abs[2] = {
@@ -170,8 +185,7 @@ static const double	x8_const[7] = {1.0, 3.321928094887362348,
 	1.442695040888963407, 3.141592653589793238, 0.301029995663981195,
 	0.693147180559945309, 0.0};
 
-// ----------------------------------------------------------------------------------------------
-// decoder
+// ---- lire les instructions
 
 static int	x8_modrm_len(const uint8_t *m)
 {
@@ -362,7 +376,7 @@ static void	x8_decode(uint32_t addr, X8Ins *i)
 	{
 		imm = 1;
 		i->kind = XK_BAD;
-	}	// loop, jecxz: known length, not translated
+	}	// loop, jecxz : on connait la longueur mais on traduit pas
 	else if (b < 0xE8)
 		imm = 1;
 	else if (b == 0xE8)
@@ -428,7 +442,7 @@ bad:
 	i->len = 1;
 }
 
-// touches mmx / xmm registers (or is an extension this file does not know)
+// touche aux registres mmx / xmm (ou un truc quon connait pas)
 static int	x8_is_simd(const X8Ins *i)
 {
 	if (!i->two)
@@ -439,10 +453,9 @@ static int	x8_is_simd(const X8Ins *i)
 		b == 0xC2 || (b >= 0xC4 && b <= 0xC6) || b >= 0xD0;
 }
 
-// ----------------------------------------------------------------------------------------------
-// x87 effects
+// ---- ce que chaque instruction x87 fait
 
-// REAL: run by the FPU; COPY: no stack use
+// REAL : c le vrai x87 qui le fait. COPY : touche pas a la pile
 enum
 {
 	XF_BAD = -1,
@@ -615,8 +628,7 @@ static X8Fx	x8_effect(const X8Ins *i, int has_cw)
 	#undef FX
 }
 
-// ----------------------------------------------------------------------------------------------
-// analysis
+// ---- lanalyse
 
 static int	x8_in(const X8 *x, uint32_t a)
 {
@@ -650,12 +662,13 @@ static uint32_t	x8_table_entry(const X8 *x, uint32_t t, int k)
 	return x8_in(x, v) ? v : 0;
 }
 
-// Three helpers of Microsoft's C library contain SSE code, so they cannot be
-// analysed, but what they do to the x87 stack is fixed: float to integer, and
-// functions with one (exp ...) or two (pow ...) arguments on the stack. Returns
-// the number of values they use, 0 = something else; *delta is the change of
-// the depth. des fonctions de microsoft quon reconnait direct. sans ca un seul
-// preset (CL Angels Harp) bouffait 70% du cpu
+// trois fonctions de la librairie de microsoft quon reconnait direct. ya du SSE
+// dedans donc on peut pas les analyser, mais on sait ce quelles font a la pile
+// : float vers entier, et celles qui prennent une valeur (exp ...) ou deux (pow
+// ...).
+// renvoie combien de valeurs elles prennent, 0 = c autre chose. *delta = ce que
+// ca change sur la pile.
+// sans ca un seul preset (CL Angels Harp) bouffait 70% du cpu
 static int	x8_library(const X8 *x, uint32_t entry, int *delta)
 {
 	static const uint8_t	ftol[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x83,
@@ -665,7 +678,7 @@ static int	x8_library(const X8 *x, uint32_t entry, int *delta)
 	static const uint8_t	one[] = {0x83, 0xEC, 0x0C, 0xDD, 0x14, 0x24};
 	static const uint8_t	two[] = {
 		0x83, 0xEC, 0x14, 0xD9, 0xC9, 0xDD, 0x1C, 0x24, 0xDD, 0x54, 0x24, 0x08};
-	// cmpl $0,mem; je other
+	// cmpl $0,mem puis je vers lautre version
 	const uint8_t	*b = (const uint8_t *)(uintptr_t)entry;
 	if (!x8_in(x, entry) || !x8_in(x, entry + 192) || b[0] != 0x83 ||
 		b[1] != 0x3D || b[6] || b[7] != 0x74 || b[8] >= 0x80)
@@ -697,9 +710,9 @@ typedef struct
 	int			d, last;
 } X8Work;
 
-// follows all paths from entry; 1 = the stack depth is known everywhere. neg:
-// the function may use its caller's values. suit tous les chemins de la
-// fonction, si on est pas sur a 100% on y touche pas
+// suit tous les chemins de la fonction, si on est pas sur a 100% on y touche
+// pas. 1 = on connait la pile partout. neg : la fonction a le droit de prendre
+// les valeurs de celle qui lappelle
 static int	x8_walk(X8 *x, uint32_t entry, int neg)
 {
 	static X8Work	w[X8_MAXINS];
@@ -788,7 +801,7 @@ static int	x8_walk(X8 *x, uint32_t entry, int neg)
 				PUSH(i->target);
 			else if (i->kind == XK_JMP)
 			{
-				// tail call
+				// saut direct vers une autre fonction a la fin
 				if (x8_in(x, i->target) && i->target != entry &&
 					(*x8_tag(x, i->target) & XT_CALLED))
 				{
@@ -859,8 +872,8 @@ static int	x8_walk(X8 *x, uint32_t entry, int neg)
 	return 1;
 }
 
-// walks with guesses for calls whose result is not known (0 = nothing on the
-// x87 stack, else one value)
+// suit les chemins en devinant pour les appels quon connait pas (0 = rien sur
+// la pile x87, sinon une valeur)
 static int	x8_solve(X8 *x, uint32_t entry, int neg)
 {
 	x->nflip = 0;
@@ -878,20 +891,21 @@ static int	x8_solve(X8 *x, uint32_t entry, int neg)
 	}
 }
 
-// what a call of entry does to the depth of the x87 stack: in memo
+// ce que lappel de cette fonction change sur la pile x87, gardé dans memo
 static int	x8_analyse(X8 *x, uint32_t entry, int level)
 {
 	int8_t	*m = &x->memo[entry - x->lo];
 	if (*m)
 		return *m;
 	*m = 1;
-	// callees first
+	// dabord les fonctions quelle appelle
 	if (level < 40)
 	{
 		uint32_t	todo[256];
 		int			nt = 0;
 		x->nflip = 0;
-		x8_walk(x, entry, 1);	// also a failed walk names the callees it met
+		// meme raté, le parcours donne les fonctions quil a croisées
+		x8_walk(x, entry, 1);
 		for (int k = 0; k < x->nn && nt < 256; k++)
 			if (x->n[k].i.kind == XK_CALL && x8_in(x, x->n[k].i.target) &&
 				!x->memo[x->n[k].i.target - x->lo])
@@ -903,7 +917,7 @@ static int	x8_analyse(X8 *x, uint32_t entry, int level)
 	if (ok && x->ret != 0)
 		for (int k = 0; k < x->nn; k++)
 			if (x->n[k].unknown)
-				ok = 0;	// a guess is not a fact
+				ok = 0;	// deviner c pas savoir
 	if (ok && x->ret == 0)
 		for (int k = 0; k < x->nn; k++)
 			if (x->n[k].unknown)
@@ -912,8 +926,7 @@ static int	x8_analyse(X8 *x, uint32_t entry, int level)
 	return *m;
 }
 
-// ----------------------------------------------------------------------------------------------
-// code generation
+// ---- fabriquer le code
 
 static void	e1(X8 *x, int b)
 {
@@ -956,7 +969,7 @@ static void	e_fs(X8 *x, int pfx, int op, int reg, int t)
 	e4(x, x->tls + 8u * (uint32_t)t);
 }
 
-// the memory operand of i
+// la valeur en memoire que linstruction i utilise
 static void	e_mem(X8 *x, int pfx, int op, int reg, const X8Ins *i)
 {
 	const uint8_t	*m = (const uint8_t *)(uintptr_t)i->addr + i->opoff + 1;
@@ -1022,7 +1035,7 @@ static void	fs_x87s(X8 *x, int store, int t)
 	e4(x, x->tls + 8u * (uint32_t)t);
 }
 
-// slot -> real x87 stack
+// case -> vraie pile x87
 static void	s_push_real(X8 *x, int slot)
 {
 	if (slot >= X8_REGS)
@@ -1045,8 +1058,8 @@ static void	s_pop_real(X8 *x, int slot)
 	e_fs(x, 0xF2, 0x10, slot, 2);
 }
 
-// larrondi doit etre exactement le meme que loriginal, sinon c plus le meme son
-// 24-bit precision
+// larrondi a 24 bits, il doit etre exactement le meme que loriginal sinon c
+// plus le meme son
 static void	e_round(X8 *x, int r)
 {
 	if (x->mode == XM_TRUNC)
@@ -1056,7 +1069,7 @@ static void	e_round(X8 *x, int r)
 	}
 }
 
-// to code that is not ours
+// qd on part vers du code qui est pas a nous
 static void	e_leave(X8 *x)
 {
 	if (x->mode == XM_TRUNC)
@@ -1071,7 +1084,7 @@ static void	e_enter(X8 *x)
 
 static const uint8_t	x8_sse_op[8] = {0x58, 0x59, 0, 0, 0x5C, 0x5C, 0x5E, 0x5E};
 
-// the memory operand as a double in xmm
+// la valeur en memoire, en double dans xmm
 static void	m_load(X8 *x, int xmm, const X8Ins *i)
 {
 	switch (i->op)
@@ -1092,7 +1105,7 @@ static void	m_load(X8 *x, int xmm, const X8Ins *i)
 	}
 }
 
-// slot dst = a op b, where a or b is dst; b < 0: xmm7
+// case dst = a op b, dst c a ou b. b < 0 : xmm7
 static void	s_arith(X8 *x, int op, int dst, int a, int b)
 {
 	int	o = x8_sse_op[op];
@@ -1101,7 +1114,7 @@ static void	s_arith(X8 *x, int op, int dst, int a, int b)
 		int	t = a;
 		a = b;
 		b = t;
-	}	// commutative
+	}	// dans les deux sens c pareil
 	int	r;
 	if (dst == a)
 		r = s_reg(x, a, 6);
@@ -1123,7 +1136,7 @@ static void	s_arith(X8 *x, int op, int dst, int a, int b)
 	s_store(x, dst, r);
 }
 
-// registers that hold st(0) and the other value
+// les registres ou ya st(0) et lautre valeur
 static void	cmp_operands(X8 *x, const X8Ins *i, int top, int *a, int *b)
 {
 	*a = s_reg(x, top, 6);
@@ -1167,14 +1180,14 @@ static void	g_fpu(X8 *x, X8Node *n, X8Node *pair)
 	if (f.kind == XF_CMP)
 	{
 		if (n->fused == 1)
-			return;	// done at the fnstsw right after it
+			return;	// fait au fnstsw juste apres
 		int	a, b;
 		cmp_operands(x, i, top, &a, &b);
 		e_fs(x, 0xF2, 0x11, a, 2);
 		e_fs(x, 0xF2, 0x11, b, 3);
 		return;
 	}
-	// ZF, PF, CF of ucomisd are C3, C2, C0 in AH after lahf
+	// les ZF, PF, CF de ucomisd c les C3, C2, C0 dans AH apres lahf
 	if (f.kind == XF_FNSTSW)
 	{
 		if (n->fused == 1)
@@ -1244,7 +1257,7 @@ static void	g_fpu(X8 *x, X8Node *n, X8Node *pair)
 				s_arith(x, r, top, top, top - k);
 			return;
 		case 0xDC:
-		case 0xDE:	// the other way round: E0 = st(0) - st(i)
+		case 0xDE:	// dans lautre sens : E0 = st(0) - st(i)
 			if (r == 4 || r == 6)
 				s_arith(x, r, top - k, top, top - k);
 			else
@@ -1307,14 +1320,14 @@ static void	g_fpu(X8 *x, X8Node *n, X8Node *pair)
 	}
 }
 
-// ---- the same in truncate mode with singles where the value is one
+// ---- pareil en mode tronqué, avec des floats qd la valeur en est un
 
 static int	ty_set(int ty, int slot, int single)
 {
 	return single ? ty | 1 << slot : ty & ~(1 << slot);
 }
 
-// which slots hold singles after n, if ty holds before it
+// les cases qui ont un float apres n, si cetait ty avant
 static int	x8_type_after(const X8 *x, const X8Node *n, int ty)
 {
 	const X8Ins	*i = &n->i;
@@ -1324,7 +1337,7 @@ static int	x8_type_after(const X8 *x, const X8Node *n, int ty)
 	{
 		int	lib = 0,
 			use = i->kind == XK_CALL ? x8_library(x, i->target, &lib) : 0;
-		// a result of pow ... is a double
+		// pow ... renvoie un double
 		if (use)
 			return ty_set(ty, d - use, 0) & ((1 << (d + lib)) - 1);
 		if (n->delta < 1)
@@ -1389,7 +1402,7 @@ static int	x8_type_after(const X8 *x, const X8Node *n, int ty)
 	return ty & ((1 << (nd > 0 ? nd : 0)) - 1);
 }
 
-// 1 = each slot has one type at each instruction. n is sorted.
+// 1 = chaque case a un seul type a chaque instruction. n est trié
 static int	x8_types(X8 *x, uint32_t entry)
 {
 	static int	w[X8_MAXINS];
@@ -1474,7 +1487,7 @@ static void	t_pop_real(X8 *x, int slot, int ty)
 	e_fs(x, 0xF3, 0x10, slot, 2);
 }
 
-// the slot's value as a double in a register
+// la valeur de la case, en double dans un registre
 static int	t_double(X8 *x, int slot, int ty, int scratch)
 {
 	int	r = s_reg(x, slot, scratch);
@@ -1486,7 +1499,7 @@ static int	t_double(X8 *x, int slot, int ty, int scratch)
 	return r;
 }
 
-// a or b < 0: the memory operand
+// a ou b < 0 : la valeur en memoire
 static void	t_arith(
 	X8 *x, const X8Ins *i, int op, int dst, int a, int b, int ty)
 {
@@ -1715,7 +1728,7 @@ static void	t_fpu(X8 *x, X8Node *n, X8Node *pair)
 					s_store(x, d, t);
 					return;
 				}
-				break;	// copies and the rest: as with doubles
+				break;	// les copies et le reste, comme avec les doubles
 			}
 			{
 				int	s = s_reg(x, top, 6);
@@ -1738,9 +1751,10 @@ static int	x8_by_addr(const void *a, const void *b)
 	return p < q ? -1 : p > q;
 }
 
-// fnstsw %ax is replaced with lahf, which is only right if the code looks at
-// nothing but the comparison bits in AH. 0 = it is not, 1 = it is and sets the
-// flags anew first, 2 = it is, but uses older flags before (they must be kept)
+// on remplace fnstsw %ax par lahf, c bon que si le code regarde juste les bits
+// de la comparaison dans AH.
+// 0 = c pas bon, 1 = c bon et il refait les flags avant de sen servir, 2 = c
+// bon mais il se sert des anciens flags (faut les garder)
 static int	x8_status_first(X8 *x, int k, int level);
 
 static int	x8_status_use_ok(X8 *x, int k, int level)
@@ -1758,7 +1772,7 @@ static int	x8_status_use_ok(X8 *x, int k, int level)
 			continue;
 		}
 		if (i->kind == XK_JCC)
-		{	// both ways must be fine
+		{	// faut que les deux chemins soient bons
 			int	next = x->map[i->addr + i->len - x->lo] - 1,
 				to = x->map[i->target - x->lo] - 1;
 			if (level > 1 || next < 1 || to < 1)
@@ -1791,7 +1805,7 @@ static int	x8_status_use_ok(X8 *x, int k, int level)
 				continue;
 			case 0xC7:
 				continue;
-			// pop, not %eax
+			// pop, mais pas %eax
 			case 0x5B:
 			case 0x5D:
 			case 0x5E:
@@ -1806,8 +1820,8 @@ static int	x8_status_use_ok(X8 *x, int k, int level)
 	return 0;
 }
 
-// the same from instruction k on (not after it), which must not depend on the
-// instruction before it in memory
+// pareil a partir de linstruction k (pas apres), et ca doit pas dependre de
+// celle davant en memoire
 static int	x8_status_first(X8 *x, int k, int level)
 {
 	const X8Ins	*i = &x->n[k].i;
@@ -1824,10 +1838,11 @@ static int	x8_status_first(X8 *x, int k, int level)
 // regarder la en premier
 static int	x8_prepare(X8 *x, uint32_t entry)
 {
-	// has_cw: the mode changes inside
+	// has_cw : le mode change dedans
 	if (!x8_solve(x, entry, 0) || x->fpu < 3 || x->minimum < 0 || x->has_cw)
 		return 0;
-	// a guess of 0 with live values must be the only possible one
+	// si on a deviné 0 alors que ya des valeurs, faut que ce soit la seule
+	// possibilité
 	uint32_t	doubt[64];
 	int			nd = 0;
 	for (int k = 0; k < x->nn; k++)
@@ -1873,8 +1888,8 @@ static int	x8_prepare(X8 *x, uint32_t entry)
 			for (int j = 0; (v = x8_table_entry(x, t, j)) != 0; j++)
 				x->n[x->map[v - x->lo] - 1].is_target = 1;
 	}
-	// each comparison needs its fnstsw in the same straight piece of code, and
-	// the other way round
+	// chaque comparaison doit avoir son fnstsw dans le meme bout de code tout
+	// droit, et linverse aussi
 	for (int k = 0; k < x->nn; k++)
 	{
 		if (x->n[k].i.kind != XK_FPU)
@@ -1900,7 +1915,7 @@ static int	x8_prepare(X8 *x, uint32_t entry)
 					break;
 				}
 				if (f.kind != XF_SSE)
-					break;	// REAL uses the temporaries too
+					break;	// REAL se sert aussi des temporaires
 			}
 			else if (i->kind != XK_PLAIN)
 				break;
@@ -1913,9 +1928,10 @@ static int	x8_prepare(X8 *x, uint32_t entry)
 		{
 			x->n[k].fused = 2;
 			x->n[j].fused = 3;
-		}	// 3: keep the flags
+		}	// 3 : garde les flags
 	}
-	// the jump at the entry must not cover a place that something jumps to
+	// le saut quon met a lentree doit pas ecraser un endroit ou un autre saut
+	// arrive
 	uint32_t	a = entry;
 	while (a < entry + 5)
 	{
@@ -1984,10 +2000,10 @@ static int	x8_copy(X8 *x, uint32_t entry)
 				break;
 			case XK_RET:
 				if (x->inner)
-				{	// the value is in xmm0 as the plan says
+				{	// la valeur est dans xmm0, comme prevu dans le plan
 					int	is = typed && (n->ty & 1),
 						want = (x->plan[entry - x->lo] & XP_SINGLE) != 0;
-					// to single: exact, see the plan
+					// en float, ca perd rien (voir le plan)
 					if (n->depth == 1 && is != want)
 						e_rr(x, is ? 0xF3 : 0xF2, 0x5A, 0, 0);
 					e_raw(x, i);
@@ -2085,7 +2101,8 @@ static int	x8_copy(X8 *x, uint32_t entry)
 				{
 					if (x->inner || x->nback + 1 >= X8_MAXINS)
 						return 0;
-					// fnstcw; cmpb: the usual values of the mode's high byte
+					// fnstcw puis cmpb : on regarde si le mode est encore le
+					// bon
 					e1(x, 0x64);
 					e1(x, 0xD9);
 					e1(x, 0x3D);
@@ -2100,14 +2117,15 @@ static int	x8_copy(X8 *x, uint32_t entry)
 						use = i->kind == XK_CALL
 						? x8_library(x, i->target, &lib)
 						: 0;
-					// it returned a value: pow ... may give more bits than a
-					// double has
+					// ca a renvoyé une valeur, et pow ... peut donner plus de
+					// bits quun double
 					if (n->delta == 1 || use + lib > 0)
 					{
 						if (n->depth + n->delta > 7 ||
 							x->nback + 1 >= X8_MAXINS)
 							return 0;
-						// fstl tmp; fldl tmp; fucomip: unequal = go on with x87
+						// fstl tmp, fldl tmp, fucomip : si c pas egal on
+						// continue en x87
 						e1(x, 0x64);
 						e1(x, 0xDD);
 						e1(x, 0x15);
@@ -2169,9 +2187,9 @@ static void	e_test_cw(X8 *x, int bits)
 	e1(x, 0x05);
 	e4(x, x->tls + 37);
 	e1(x, bits);
-}	// high byte of the control word
+}	// loctet du haut du mode
 
-// the entry looks at the control word and goes to one of the three copies
+// lentree regarde le mode et va dans une des trois copies
 static uint8_t	*x8_translate(X8 *x, uint32_t entry)
 {
 	if (x->end - x->p < 65536)
@@ -2179,7 +2197,7 @@ static uint8_t	*x8_translate(X8 *x, uint32_t entry)
 	x->p = (uint8_t *)(((uintptr_t)x->p + 15) & ~(uintptr_t)15);
 	uint8_t	*start = x->p, *raw[5], *other;
 	if (x->keep)
-		e1(x, 0x9C);	// pushfl; each copy starts with popfl
+		e1(x, 0x9C);	// pushfl, et chaque copie commence par popfl
 	e1(x, 0x64);
 	e1(x, 0xD9);
 	e1(x, 0x3D);
@@ -2189,7 +2207,8 @@ static uint8_t	*x8_translate(X8 *x, uint32_t entry)
 	e_test_cw(x, 0x02);
 	raw[0] = e_jcc(x, 4);
 	e_test_cw(x, 0x01);
-	raw[4] = e_jcc(x, 5);	// 64 bits: a double cannot hold that, x87 does it
+	// 64 bits : ca rentre pas dans un double, le x87 sen occupe
+	raw[4] = e_jcc(x, 5);
 	x->nback = 0;
 	if (x->keep)
 		e1(x, 0x9D);
@@ -2237,9 +2256,8 @@ static uint8_t	*x8_translate(X8 *x, uint32_t entry)
 	return start;
 }
 
-// the test at the entry changes the flags. Fine for a function; the entry may
-// also be the head of a loop: there the code must set the flags before it uses
-// them.
+// le test a lentree change les flags. pour une fonction c pas grave, mais si c
+// le debut dune boucle faut que le code refasse les flags avant de sen servir
 static int	x8_flags_free(X8 *x, uint32_t a)
 {
 	if (*x8_tag(x, a) & XT_CALLED)
@@ -2281,7 +2299,7 @@ static int	x8_flags_free(X8 *x, uint32_t a)
 			if (b >= 0x10 && b < 0x20)
 				return 0;
 			return 1;
-		}	// not adc, sbb
+		}	// sauf adc, sbb
 		if (b >= 0x80 && b <= 0x83)
 			return r != 2 && r != 3;
 		if (b == 0x84 || b == 0x85 || b == 0xA8 || b == 0xA9 || b == 0x69 ||
@@ -2296,8 +2314,7 @@ static int	x8_flags_free(X8 *x, uint32_t a)
 	return 0;
 }
 
-// five doubles of thread-local storage: ten neighbouring TLS indexes that stay
-// reserved
+// 5 doubles a part pour chaque thread : 10 cases TLS a la suite quon garde
 static uint32_t	x8_tls(void)
 {
 	static uint32_t	off;
@@ -2327,10 +2344,10 @@ static uint32_t	x8_tls(void)
 	return off;
 }
 
-// translates the x87 functions of a loaded DLL; call it before any thread of
-// the DLL runs. Returns their number. le truc le plus important du logiciel :
-// on refait pas les presets, on traduit juste le calcul pour que ca aille bcp
-// plus vite. le son est pareil
+// le truc le plus important du logiciel : on refait pas les presets, on traduit
+// juste le calcul pour que ca aille bcp plus vite. le son est pareil.
+// a lancer avant que le plugin demarre ses threads, ca renvoie le nombre de
+// fonctions traduites
 static int	x87_accelerate(HMODULE dll, X87Stats *st)
 {
 	char	v[8];
@@ -2351,7 +2368,7 @@ static int	x87_accelerate(HMODULE dll, X87Stats *st)
 		if ((sec[k].Characteristics & IMAGE_SCN_MEM_EXECUTE) &&
 			(!text || sec[k].Misc.VirtualSize > text->Misc.VirtualSize))
 			text = &sec[k];
-	// no relocations: not enough known
+	// pas de relocations, on en sait pas assez
 	if (!text || !rd.Size || text->Misc.VirtualSize < 64 ||
 		text->Misc.VirtualSize > 64u << 20)
 		return 0;
@@ -2385,7 +2402,7 @@ static int	x87_accelerate(HMODULE dll, X87Stats *st)
 	x->end = x->out + room;
 
 	for (uint32_t at = 0; at + 8 <= rd.Size;)
-	{	// all addresses in the DLL
+	{	// toutes les adresses dans le DLL
 		IMAGE_BASE_RELOCATION	*r = (IMAGE_BASE_RELOCATION *)(b +
 			rd.VirtualAddress + at);
 		if (r->SizeOfBlock < 8)
@@ -2417,12 +2434,12 @@ static int	x87_accelerate(HMODULE dll, X87Stats *st)
 			*x8_tag(x, t) |= XT_TABLE;
 		a += i.len;
 	}
-	// first which functions can be translated and how they return, then the
-	// code
+	// dabord on regarde ce quon peut traduire et ce que ca renvoie, apres on
+	// fait le code
 	for (int pass = 0; pass < 2; pass++)
 	{
 		if (pass)
-		{	// inner copies call only inner copies
+		{	// les copies inner appellent que des copies inner
 			for (int again = 1; again;)
 			{
 				again = 0;
@@ -2471,8 +2488,8 @@ static int	x87_accelerate(HMODULE dll, X87Stats *st)
 			x->keep = !x8_flags_free(x, a);
 			if (!pass)
 			{
-				// a result found single here is one, whatever the second pass
-				// finds: it then converts, without loss
+				// si on a trouvé un float ici cen est un, meme si le deuxieme
+				// tour dit autre chose : il convertit et ca perd rien
 				int	p = XP_OK, value = x->ret == 1, single = value && x->typed,
 					plain = (t & XT_CALLED) && x->ret >= 0;
 				for (int k = 0; k < x->nn; k++)

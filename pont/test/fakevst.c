@@ -1,7 +1,9 @@
-// fakevst.c - a small VST2 plugin for the bridge tests, built as 32-bit and 64-bit. It exercises the paths of
-// the bridge: strings, structures, parameters, chunks (small and large), audio with events, MIDI out, the
-// editor with a nested sizeWindow, callbacks from the GUI thread, the audio thread and a thread of its own.
-//   output = input * gain (parameter 0) + velocity/127 from the frame of the last note-on on
+// fakevst.c : un faux plugin VST2 pour tester le pont, compilé en 32 et en 64
+// bits. il fait passer un peu de tout : textes, structures, reglages,
+// sauvegardes (petites et grosses), son avec des notes, MIDI, linterface qui
+// change de taille, et des appels depuis linterface, le son et un thread a lui.
+//   sortie = entrée * gain (reglage 0) + velocity/127 a partir de la derniere
+//   note
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <string.h>
@@ -13,18 +15,18 @@
 static AudioMasterCallback	host;
 static AEffect				fx;
 static float				params[3] = {0.5f, 0.0f, 0.0f};
-static float				level;	// current note level
+static float				level;	// le niveau de la note en cours
 static ERect				rect = {0, 0, 200, 300};
 static unsigned char		chunk[BIG_CHUNK];
 static size_t				chunk_len = 16;
 static HWND					editor;
 static int					ticks;
 static double				last_tempo;
-// effSetSampleRate / audioMasterGetSampleRate (effGetTailSize index 0 / 1 tells
-// them)
+// effSetSampleRate / audioMasterGetSampleRate (effGetTailSize index 0 / 1 les
+// donne)
 static float				rate_set, rate_asked;
-// FAKEVST_PLAIN=1: an old instrument (no synth flag, no effCanDo, no inputs, 4
-// outputs)
+// FAKEVST_PLAIN=1 : un vieil instrument (pas marqué synth, pas de effCanDo, pas
+// dentrée, 4 sorties)
 static int					plain;
 
 static void	midi_out(int delta, int status, int d1, int d2)
@@ -55,7 +57,7 @@ static intptr_t VSTCALL	dispatch(
 
 static void	render(void **in, void **out, int n, int dbl)
 {
-	// callback on the audio thread
+	// appel depuis le thread du son
 	VstTimeInfo	*t = (VstTimeInfo *)host(&fx, audioMasterGetTime, 0, 0, 0, 0);
 	if (t)
 		last_tempo = t->tempo;
@@ -129,7 +131,7 @@ static LRESULT CALLBACK	ed_proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
 	if (m == WM_TIMER)
 	{
 		ticks++;
-		// the GUI thread calls the host on its own (no host call running)
+		// linterface appelle le logiciel toute seule (sans appel en cours)
 		if (ticks == 2)
 		{
 			host(&fx, audioMasterBeginEdit, 2, 0, 0, 0);
@@ -268,7 +270,7 @@ static intptr_t VSTCALL	dispatch(
 				300, 200, (HWND)ptr, 0, GetModuleHandleA(0), 0);
 			rect.right = 320;
 			rect.bottom = 240;
-			// nested: inside the host's effEditOpen
+			// imbriqué dans le effEditOpen du logiciel
 			host(&fx, audioMasterSizeWindow, 320, 240, 0, 0);
 			SetTimer(editor, 1, 50, 0);
 			return 1;

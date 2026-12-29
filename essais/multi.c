@@ -1,7 +1,7 @@
-// Plusieurs copies d'un plugin en même temps, au rythme réel comme dans un logiciel de musique.
+// plein de copies dun plugin en meme temps, a la vraie vitesse comme dans FL
 //   multi <plugin.clap> <copies> <bloc> <secondes> [notes] [fenetres]
-// Une seule tâche audio appelle les copies l'une après l'autre (le cas le plus dur). « occupation » = part du temps
-// disponible passée à calculer et à attendre : c'est ce qu'affiche le compteur de FL Studio.
+// elles passent lune apres lautre, c le pire cas. occupation = le temps quon
+// passe a calculer et a attendre, c le chiffre que FL affiche
 #include <dlfcn.h>
 #include <math.h>
 #include <pthread.h>
@@ -217,7 +217,7 @@ int	main(int n, char **a)
 		sleep((unsigned)atoi(getenv("ATTENTE")));
 	if (n > 6 && atoi(a[6]))
 		for (int k = 0; k < ni; k++)
-		{	// ouvre les fenêtres des plugins
+		{	// ouvre les fenetres des plugins
 			const clap_plugin_gui_t	*g = c[k]->get_extension(
 				c[k], CLAP_EXT_GUI);
 			if (!g || !g->create(c[k], CLAP_WINDOW_API_COCOA, true) ||

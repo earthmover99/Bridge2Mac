@@ -1,14 +1,20 @@
-// clap.c - CLAP plugin around the VST2 bridge (VST2 inside, CLAP outside). This file only translates CLAP calls
-// into VST2 calls in-process; the bridge (stub.c) does the rest. See docs/technical.md.
-//   Windows 64-bit: copied as <plugin>_x64.clap next to a 32-bit plugin; loads <plugin>_x64.dll (vst2bridge-x64.dll)
-//   Windows 32-bit: copied as <plugin>_x86.clap next to a 64-bit plugin; loads <plugin>_x86.dll (vst2bridge-x86.dll)
-//     All .clap files of one bitness are the same file: it loads the VST2 DLL that has its own name (foo_x64.clap ->
-//     foo_x64.dll in the same folder), so the process boundary, the helper and everything the VST2 bridge passes are
-//     reused unchanged.
-//   Linux / macOS: stub.c is linked in (vst2bridge-linux.clap, vst2bridge-macos); copied as <plugin>.clap next to
-//     <plugin>.dll (macOS: a bundle <plugin>.clap/Contents/MacOS/<plugin>), it runs the plugin (32 or 64-bit) in
-//     the helper of its bitness under Wine. Editor: Linux moves the helper's window into the host's X11 window,
-//     macOS shows the picture of the helper's window in the host's view (VbView in protocol.h, panel.m, natif.m).
+// clap.c : le plugin CLAP par dessus le pont VST2 (VST2 dedans, CLAP dehors).
+// ici on traduit juste les appels CLAP en appels VST2, le reste c stub.c qui le
+// fait.
+//   windows 64 bits : copié en <plugin>_x64.clap a coté dun plugin 32 bits,
+//   charge <plugin>_x64.dll (vst2bridge-x64.dll)
+//   windows 32 bits : copié en <plugin>_x86.clap a coté dun plugin 64 bits,
+//   charge <plugin>_x86.dll (vst2bridge-x86.dll)
+//     tous les .clap du meme nombre de bits c le meme fichier : il charge le
+//     DLL qui a son nom (foo_x64.clap -> foo_x64.dll dans le meme dossier),
+//     comme ca on refait rien.
+//   linux / mac : stub.c est dedans (vst2bridge-linux.clap, vst2bridge-macos).
+//   copié en <plugin>.clap a coté de <plugin>.dll (sur mac :
+//   <plugin>.clap/Contents/MacOS/<plugin>), il fait tourner le plugin 32 ou 64
+//   bits dans le bon lecteur avec wine.
+//     linterface : linux met la fenetre du lecteur dans celle du logiciel
+//     (X11), mac montre limage de la fenetre (VbView dans protocol.h, panel.m,
+//     natif.m)
 #ifndef _WIN32
 	#define _GNU_SOURCE
 #endif
@@ -29,9 +35,9 @@
 #include "vst2.h"
 #include "protocol.h"
 
-// the editor: embedded win32 child (Windows), helper window moved into the
-// host's X11 window (Linux), floating window (macOS; VB_FLOATING_GUI builds
-// that variant on Linux for the tests)
+// linterface : dans la fenetre du logiciel (windows), la fenetre du lecteur
+// deplacée dans celle du logiciel (linux), ou une fenetre a part (mac, et
+// VB_FLOATING_GUI fait pareil sur linux pour les tests)
 #if defined(_WIN32)
 	#define VB_GUI_WIN32
 #elif defined(__APPLE__) || defined(VB_FLOATING_GUI)
@@ -40,12 +46,12 @@
 	#define VB_GUI_X11
 #endif
 
-#define VBC_MAGIC 0x4C434256u // 'VBCL': state saved by the CLAP bridge
-// events given to the plugin per block (more are dropped)
+#define VBC_MAGIC 0x4C434256u // 'VBCL' : letat sauvegardé par le CLAP
+// combien devenements on donne au plugin par bloc (au dela on jette)
 #define VBC_MAXEV 1024
-// parameter changes / gestures from the plugin waiting for the host
+// les changements de reglages du plugin que le logiciel a pas encore lus
 #define VBC_QUEUE 512
-#define VBC_SYSEX_OUT 65536 // SysEx bytes out of the plugin per block
+#define VBC_SYSEX_OUT 65536 // octets SysEx qui sortent du plugin par bloc
 
 static char						g_stem8[256], g_id[320], g_name[256], g_vendor[256], g_version[32],
 	g_descr[400];
@@ -54,7 +60,7 @@ static clap_plugin_descriptor_t	g_desc;
 static int						g_inits, g_probed, g_ok;
 #ifdef _WIN32
 static wchar_t	g_dir[MAX_PATH], g_stem[MAX_PATH], g_self_name[MAX_PATH];
-// stub.c, linked in
+// dans stub.c
 AEffect	*vb_stub_main(AudioMasterCallback master, const wchar_t *dir,
 	const wchar_t *stem, const wchar_t *self_name);
 static CRITICAL_SECTION	g_lock;
@@ -92,7 +98,7 @@ static void	gunlock(void)
 	pthread_mutex_unlock(&g_lock);
 }
 
-// stub.c, linked in
+// dans stub.c
 AEffect	*vb_stub_main(
 	AudioMasterCallback master, const char *dir, const char *stem);
 intptr_t	vb_stub_edit_open(AEffect *fx, int mode);
@@ -106,7 +112,7 @@ typedef struct
 	int		kind;
 	int32_t	index;
 	float	value;
-} QEv;	// kind: 0 value, 1 gesture begin, 2 gesture end
+} QEv;	// kind : 0 valeur, 1 debut du geste, 2 fin du geste
 
 #ifdef __APPLE__
 extern void	*pont_panel(void *, void *, VbView *, int, int, void (*)(void *));
@@ -119,7 +125,8 @@ typedef struct Inst
 #ifdef __APPLE__
 	void				*panel;
 	volatile int32_t	want_size;
-	// in the host's view; that did not work: in a window of its own
+	// embedded : dans la fenetre du logiciel. alone : ca a pas marché, donc
+	// fenetre a part
 	int					embedded, alone;
 #endif
 	clap_plugin_t					plugin;
@@ -132,16 +139,18 @@ typedef struct Inst
 	float							*defaults;
 	int								midi_in, midi_out, synth, active, processing, gui_made, gui_open, gui_w,
 		gui_h;
-	// VST2 channels and CLAP ports (pairs of channels) known to the host
+	// les canaux VST2 et les ports CLAP (par paires de canaux) que le logiciel
+	// connait
 	int								nin, nout, ports_in, ports_out;
 	uint32_t						latency;
 	double							rate;
 	uint32_t						maxf;
 	float							**vin;
 	float							**vout;
-	float							*bufs;	// channel pointer arrays and the spare channel buffers
+	// les pointeurs des canaux et les buffers en plus
+	float							*bufs;
 	VstTimeInfo						ti;
-	// thread inside process / thread that is setting parameters
+	// le thread qui fait le son / celui qui change un reglage
 	volatile vb_tid					proc_tid, set_tid;
 	const clap_output_events_t		*cur_out;
 	uint32_t						cur_frames, sysex_used;
@@ -151,7 +160,7 @@ typedef struct Inst
 	int								qn;
 	volatile int32_t				want_reset, want_rescan, io_changed;
 #ifndef _WIN32
-	// Linux: tells Wine where the window is; macOS: notices a closed window
+	// linux : dit a wine ou est la fenetre. mac : voit si on a fermé la fenetre
 	clap_id	timer;
 #endif
 #ifdef VB_GUI_X11
@@ -162,11 +171,10 @@ typedef struct Inst
 	char	error[256];
 } Inst;
 
-// the instance whose VSTPluginMain is running on this thread
+// le plugin qui est en train de se creer sur ce thread
 static __thread Inst	*t_creating;
 
-// -----------------------------------------------------------------------------
-// helpers
+// ---- les petites fonctions utiles
 
 static void	log_to_file(const char *m)
 {
@@ -219,7 +227,7 @@ static void	set_param(Inst *p, int32_t i, float v)
 	if (!p->fx || i < 0 || i >= p->fx->numParams)
 		return;
 	vb_tid	me = vb_self(), was = p->set_tid;
-	// the plugin's audioMasterAutomate for this change is not sent back
+	// le plugin va nous redire ce changement, on le renvoie pas au logiciel
 	p->set_tid = me;
 	p->fx->setParameter(p->fx, i, v);
 	p->set_tid = was;
@@ -296,8 +304,8 @@ static void	request_flush(Inst *p)
 		p->hparams->request_flush(p->host);
 }
 
-// MIDI out of the plugin: only during process (the bridge runs those callbacks
-// on the thread that called process)
+// le MIDI qui sort du plugin, que pendant le calcul du son (le pont repond sur
+// le meme thread)
 static void	midi_out(Inst *p, const VstEvents *evs)
 {
 	const clap_output_events_t	*out = p->cur_out;
@@ -330,7 +338,7 @@ static void	midi_out(Inst *p, const VstEvents *evs)
 			if (s->dumpBytes <= 0 || !s->sysexDump ||
 				p->sysex_used + (uint32_t)s->dumpBytes > VBC_SYSEX_OUT)
 				continue;
-			// must stay valid until process returns
+			// doit rester valable jusqua la fin du bloc
 			uint8_t	*b = p->sysex_out + p->sysex_used;
 			memcpy(b, s->sysexDump, (size_t)s->dumpBytes);
 			p->sysex_used += (uint32_t)s->dumpBytes;
@@ -347,8 +355,7 @@ static void	midi_out(Inst *p, const VstEvents *evs)
 	}
 }
 
-// -----------------------------------------------------------------------------
-// the VST2 host side
+// ---- le coté logiciel VST2
 
 static intptr_t VSTCALL	master(
 	AEffect *e, int32_t op, int32_t idx, intptr_t val, void *ptr, float opt)
@@ -405,7 +412,7 @@ static intptr_t VSTCALL	master(
 		case audioMasterAutomate:
 		case audioMasterBeginEdit:
 		case audioMasterEndEdit:
-			// our own change coming back
+			// c notre propre changement qui revient
 			if (!p || !p->fx || p->set_tid == me)
 				return 1;
 			if (idx < 0 || idx >= p->fx->numParams)
@@ -429,7 +436,7 @@ static intptr_t VSTCALL	master(
 				return 0;
 			p->gui_w = idx;
 			p->gui_h = (int)val;
-#ifndef VB_GUI_FLOATING // a floating window is sized by the helper itself
+#ifndef VB_GUI_FLOATING // la fenetre a part, c le lecteur qui gere sa taille
 			if (p->gui_open && p->hgui && p->hgui->request_resize)
 				p->hgui->request_resize(p->host, (uint32_t)idx, (uint32_t)val);
 #elif defined(__APPLE__)
@@ -478,7 +485,7 @@ static Inst	*inst_alloc(void)
 	return p;
 }
 
-// creates the VST2 plugin (through the bridge, which starts the helper)
+// cree le plugin VST2 (par le pont, qui lance le lecteur)
 static int	inst_load(Inst *p)
 {
 #ifdef _WIN32
@@ -502,14 +509,16 @@ static int	inst_load(Inst *p)
 		return 0;
 	}
 #endif
-	// resvd1 belongs to the host: the way back from the callback to us
+	// resvd1 c pour le logiciel : ca nous permet de nous retrouver dans le
+	// callback
 	fx->resvd1 = (intptr_t)p;
 	p->fx = fx;
 	disp(p, effOpen, 0, 0, 0, 0);
-	// MIDI in is always offered: VST2 hosts send MIDI to every plugin, and many
-	// plugins answer no effCanDo at all. Instrument: flagged as synth, category
-	// synth, no audio inputs, or it says it receives MIDI (old instruments such
-	// as S-YXG50 set no flag; CLAP hosts like Woof! only offer instruments).
+	// on propose toujours du MIDI : les logiciels VST2 en envoient a tout le
+	// monde et bcp de plugins repondent meme pas a effCanDo.
+	// instrument = marqué synth, categorie synth, pas dentrée audio, ou il dit
+	// quil prend du MIDI (les vieux comme S-YXG50 marquent rien, et ya des
+	// logiciels comme Woof! qui montrent que les instruments)
 	p->midi_in = 1;
 	p->synth = (fx->flags & effFlagsIsSynth) ||
 		disp(p, effGetPlugCategory, 0, 0, 0, 0) == 2 /* kPlugCategSynth */
@@ -551,10 +560,9 @@ static void	inst_free(Inst *p)
 	free(p);
 }
 
-// -----------------------------------------------------------------------------
-// descriptor (from the plugin itself)
+// ---- la fiche du plugin (c le plugin qui la donne)
 
-// the instance made for the descriptor, handed to the first create_plugin
+// le plugin quon a ouvert pour la fiche, on le donne au premier create_plugin
 static Inst	*g_spare;
 
 static void	copy_str(char *dst, size_t n, const char *src)
@@ -614,7 +622,7 @@ static void	probe(void)
 	}
 	else
 		g_features[n++] = CLAP_PLUGIN_FEATURE_AUDIO_EFFECT;
-	// the main output port is stereo
+	// la sortie principale est en stereo
 	if (p->nout >= 2)
 		g_features[n++] = CLAP_PLUGIN_FEATURE_STEREO;
 	else if (p->nout == 1)
@@ -637,8 +645,7 @@ static void	probe(void)
 	gunlock();
 }
 
-// -----------------------------------------------------------------------------
-// plugin
+// ---- le plugin
 
 #define INST(c) ((Inst *)(c)->plugin_data)
 
@@ -685,8 +692,8 @@ static bool	pl_activate(
 	disp(p, effSetSampleRate, 0, 0, 0, (float)sr);
 	disp(p, effSetBlockSize, 0, (intptr_t)maxf, 0, 0);
 	disp(p, effMainsChanged, 0, 1, 0, 0);
-	// channels as the host knows them (the ports); the plugin gets at least as
-	// many as it has now
+	// les canaux que le logiciel connait. le plugin en a au moins autant que ce
+	// quil demande maintenant
 	int	nin = p->fx->numInputs > p->ports_in * 2 ? p->fx->numInputs
 		: p->ports_in * 2;
 	int	nout = p->fx->numOutputs > p->ports_out * 2 ? p->fx->numOutputs
@@ -748,7 +755,7 @@ static void	pl_reset(const clap_plugin_t *c)
 static void	set_transport(Inst *p, const clap_event_transport_t *t)
 {
 	VstTimeInfo	*ti = &p->ti;
-	// tempo, time signature, ppq, bars valid
+	// tempo, signature, ppq et mesures sont bons
 	int32_t		fl = (1 << 10) | (1 << 13) | (1 << 9) | (1 << 11);
 	if (t->flags & CLAP_TRANSPORT_HAS_TEMPO)
 		ti->tempo = t->tempo;
@@ -847,7 +854,8 @@ static clap_process_status	pl_process(
 		set_transport(p, pr->transport);
 
 	list.numEvents = 0;
-	if (vb_xchg(&p->want_reset, 0))	// all notes off, reset controllers
+	// coupe toutes les notes et remet les controleurs a zero
+	if (vb_xchg(&p->want_reset, 0))
 		for (int ch = 0; ch < 16; ch++)
 		{
 			add_midi(mev, &list, 0, 0xB0 | ch, 123, 0);
@@ -863,7 +871,7 @@ static clap_process_status	pl_process(
 		switch (h->type)
 		{
 			case CLAP_EVENT_PARAM_VALUE:
-			{	// at the start of the block
+			{	// au debut du bloc
 				const clap_event_param_value_t	*v =
 					(const clap_event_param_value_t *)h;
 				set_param(p, (int32_t)v->param_id, (float)v->value);
@@ -918,8 +926,8 @@ static clap_process_status	pl_process(
 	if (list.numEvents)
 		disp(p, effProcessEvents, 0, 0, &list, 0);
 
-	// channels: CLAP port k = VST2 channels 2k, 2k+1; channels the host did not
-	// give use the spare buffers
+	// le port CLAP k = les canaux VST2 2k et 2k+1. si le logiciel en donne pas
+	// assez on met les buffers en plus
 	float	*spare = p->bufs;
 	for (int i = 0; i < p->nin; i++)
 	{
@@ -947,9 +955,9 @@ static clap_process_status	pl_process(
 			b = pr->audio_outputs[port].data32[ch];
 		p->vout[i] = b ? b : spare + (size_t)i * p->maxf;
 	}
-	// the bridge always has processReplacing
+	// le pont a toujours processReplacing
 	p->fx->processReplacing(p->fx, p->vin, p->vout, (int32_t)frames);
-	// host channels the plugin does not have stay silent
+	// les canaux que le plugin a pas restent muets
 	for (uint32_t o = 0; o < pr->audio_outputs_count; o++)
 		for (uint32_t k = 0; k < pr->audio_outputs[o].channel_count; k++)
 			if (o * 2 + k >= (uint32_t)p->nout && pr->audio_outputs[o].data32)
@@ -1003,8 +1011,7 @@ static void	pl_on_main(const clap_plugin_t *c)
 	}
 }
 
-// -----------------------------------------------------------------------------
-// audio and note ports
+// ---- les ports audio et les notes
 
 static uint32_t	ap_count(const clap_plugin_t *c, bool is_input)
 {
@@ -1071,8 +1078,7 @@ static bool	np_get(const clap_plugin_t *c, uint32_t i, bool is_input,
 
 static const clap_plugin_note_ports_t	ext_notes = {np_count, np_get};
 
-// -----------------------------------------------------------------------------
-// parameters
+// ---- les reglages
 
 static uint32_t	pa_count(const clap_plugin_t *c)
 {
@@ -1117,8 +1123,8 @@ static bool	pa_to_text(
 	Inst	*p = INST(c);
 	if (id >= pa_count(c) || !n)
 		return false;
-	// VST2 can only show the current value: other values (automation lanes ...)
-	// are shown as a number
+	// le VST2 sait afficher que la valeur actuelle, les autres (automation ...)
+	// on montre juste le nombre
 	if (fabs(v - p->fx->getParameter(p->fx, (int32_t)id)) < 1e-6)
 	{
 		char	d[256], l[256];
@@ -1160,11 +1166,10 @@ static void	pa_flush(const clap_plugin_t *c, const clap_input_events_t *in,
 static const clap_plugin_params_t	ext_params = {
 	pa_count, pa_info, pa_value, pa_to_text, pa_from_text, pa_flush};
 
-// -----------------------------------------------------------------------------
-// state
+// ---- la sauvegarde
 
-// 'VBCL', version 1, kind (1 = the plugin's bank chunk, 0 = all parameter
-// values as floats), program, length, data
+// 'VBCL', version 1, type (1 = les donnees du plugin, 0 = tous les reglages en
+// float), programme, longueur, donnees
 static int	write_all(const clap_ostream_t *s, const void *d, uint64_t n)
 {
 	const char	*b = (const char *)d;
@@ -1239,7 +1244,7 @@ static bool	st_load(const clap_plugin_t *c, const clap_istream_t *s)
 		return false;
 	}
 	vb_tid	was = p->set_tid;
-	p->set_tid = vb_self();	// changes made by loading are not sent back
+	p->set_tid = vb_self();	// ce qui change en chargeant on le renvoie pas
 	if (hdr[2] == 1)
 	{
 		disp(p, effBeginSetProgram, 0, 0, 0, 0);
@@ -1270,8 +1275,7 @@ static bool	st_load(const clap_plugin_t *c, const clap_istream_t *s)
 
 static const clap_plugin_state_t	ext_state = {st_save, st_load};
 
-// -----------------------------------------------------------------------------
-// latency
+// ---- la latence
 
 static uint32_t	lat_get(const clap_plugin_t *c)
 {
@@ -1280,8 +1284,7 @@ static uint32_t	lat_get(const clap_plugin_t *c)
 
 static const clap_plugin_latency_t	ext_latency = {lat_get};
 
-// -----------------------------------------------------------------------------
-// editor
+// ---- linterface
 
 static void	read_rect(Inst *p)
 {
@@ -1295,7 +1298,7 @@ static void	read_rect(Inst *p)
 }
 
 #ifdef VB_GUI_WIN32
-// embedded Win32 window
+// fenetre windows dans celle du logiciel
 static void	gui_release(Inst *p)
 {
 	(void)p;
@@ -1390,12 +1393,13 @@ static bool	gui_set_parent(const clap_plugin_t *c, const clap_window_t *win)
 	if (!p->gui_made || !win || !win->win32 || p->gui_open)
 		return false;
 	int	w0 = p->gui_w, h0 = p->gui_h;
-	// before the call: a sizeWindow inside effEditOpen goes to the host
+	// a mettre avant lappel : si le plugin change sa taille pendant effEditOpen
+	// ca doit arriver au logiciel
 	p->gui_open = 1;
 	if (!disp(p, effEditOpen, 0, 0, win->win32, 0))
 	{
-		// many plugins return 0 although the editor is open: trust the child
-		// window instead
+		// ya plein de plugins qui renvoient 0 alors que c ouvert, donc on
+		// regarde si ya une fenetre dedans
 		if (!GetWindow((HWND)win->win32, GW_CHILD))
 		{
 			p->gui_open = 0;
@@ -1439,7 +1443,7 @@ static const clap_plugin_gui_t	ext_gui = {gui_supported, gui_preferred,
 	gui_show, gui_hide};
 
 #else
-// Linux / macOS: the editor is a window of the helper (Wine)
+// linux / mac : linterface c une fenetre du lecteur (wine)
 
 static const clap_host_timer_support_t	*host_timer(Inst *p)
 {
@@ -1586,15 +1590,15 @@ static void	gui_title(const clap_plugin_t *c, const char *t)
 }
 
 	#ifdef VB_GUI_FLOATING
-// macOS: show opens the plugin's window (with a title bar, always on top) or
-// shows it again, hide hides it; closing it by hand only hides it, and the
-// timer tells the host
+// mac : show ouvre la fenetre du plugin (avec sa barre, toujours devant) ou la
+// remontre, hide la cache. si tu la fermes ca la cache juste, et le timer
+// previent le logiciel
 static bool	gui_show(const clap_plugin_t *c);
 		#ifdef __APPLE__
 static void	reopen(void *data)
 {
 	Inst	*p = data;
-	// no picture came: a window of its own instead
+	// pas dimage, donc on ouvre une fenetre a part
 	if (p->gui_open && p->fx)
 	{
 		disp(p, effEditClose, 0, 0, 0, 0);
@@ -1655,7 +1659,7 @@ static bool	gui_show(const clap_plugin_t *c)
 		}
 		read_rect(p);
 		#ifdef __APPLE__
-		// some plugins know their size only once open
+		// ya des plugins qui connaissent leur taille quune fois ouverts
 		if (mode == VB_F_EMBED && (p->gui_w != w0 || p->gui_h != h0))
 		{
 			pont_resize_panel(p->panel, p->gui_w, p->gui_h);
@@ -1694,9 +1698,9 @@ static void	on_timer(const clap_plugin_t *c, clap_id id)
 		hg->closed(p->host, false);
 }
 	#else
-// Linux: the helper opens the editor in a bare window titled "VST2Bridge
-// <token>"; it is found by that title and moved into the host's X11 window
-// (XReparentWindow), as other Wine bridges do
+// linux : le lecteur ouvre linterface dans une fenetre nue qui sappelle
+// "VST2Bridge <token>". on la retrouve avec ce nom et on la met dans celle du
+// logiciel (XReparentWindow), les autres ponts wine font pareil
 static xcb_atom_t	atom(xcb_connection_t *c, const char *name)
 {
 	xcb_intern_atom_reply_t	*r = xcb_intern_atom_reply(
@@ -1746,8 +1750,8 @@ static xcb_window_t	find_window(xcb_connection_t *c, xcb_window_t w,
 	return found;
 }
 
-// tell Wine where its window is on the screen (it does not see the host's
-// window moving), so that clicks hit
+// dit a wine ou est sa fenetre a lecran (il voit pas celle du logiciel bouger),
+// sinon les clics tombent a coté
 static void	send_position(Inst *p)
 {
 	if (!p->xc || !p->xchild)
@@ -1793,7 +1797,8 @@ static bool	gui_set_parent(const clap_plugin_t *c, const clap_window_t *win)
 	if (!p->gui_made || !win || !win->x11 || p->gui_open || !p->fx)
 		return false;
 	int	w0 = p->gui_w, h0 = p->gui_h;
-	// before the call: a sizeWindow inside effEditOpen goes to the host
+	// a mettre avant lappel : si le plugin change sa taille pendant effEditOpen
+	// ca doit arriver au logiciel
 	p->gui_open = 1;
 	if (!vb_stub_edit_open(p->fx, VB_F_TOPLEVEL))
 	{
@@ -1816,7 +1821,7 @@ static bool	gui_set_parent(const clap_plugin_t *c, const clap_window_t *win)
 	char		title[64];
 	snprintf(title, sizeof title, "VST2Bridge %s", vb_stub_token(p->fx));
 	for (int i = 0; i < 100 && !p->xchild; i++)
-	{	// the window appears a moment after the call
+	{	// la fenetre arrive un peu apres lappel
 		p->xchild = find_window(p->xc, p->xroot, title, net_name, utf8, 3);
 		if (!p->xchild)
 			usleep(50000);
@@ -1906,8 +1911,7 @@ static const void	*pl_ext(const clap_plugin_t *c, const char *id)
 	return 0;
 }
 
-// -----------------------------------------------------------------------------
-// factory and entry
+// ---- lentrée du CLAP
 
 static uint32_t	fac_count(const clap_plugin_factory_t *f)
 {
@@ -1932,7 +1936,8 @@ static const clap_plugin_t	*fac_create(
 	if (!g_ok || !id || strcmp(id, g_id) || !host)
 		return 0;
 	glock();
-	// the plugin made for the descriptor saves one start of the helper
+	// on reprend le plugin ouvert pour la fiche, ca evite de relancer un
+	// lecteur
 	Inst	*p = g_spare;
 	g_spare = 0;
 	gunlock();
@@ -1985,11 +1990,12 @@ static bool	entry_init(const char *path)
 		return false;
 	for (wchar_t *q = full; *q; q++)
 		if (*q == L'/')
-			*q = L'\\';	// hosts mix both separators
+			// ya des logiciels qui melangent les deux sortes de slash
+			*q = L'\\';
 	wchar_t	*slash = wcsrchr(full, L'\\');
 	wcsncpy(g_self_name, slash ? slash + 1 : full, MAX_PATH - 1);
-	// foo_x64.clap -> the plugin foo.dll in the same folder (the bridge is part
-	// of the CLAP); id and fallback name from foo
+	// foo_x64.clap -> le plugin foo.dll dans le meme dossier (le pont est dans
+	// le CLAP). lid et le nom de secours viennent de foo
 	if (slash)
 	{
 		wchar_t	keep = *slash;
@@ -2015,8 +2021,8 @@ static bool	entry_init(const char *path)
 	return true;
 }
 #else
-// foo.clap -> foo.dll in the same folder (macOS: hosts pass the bundle foo.clap
-// or its foo.clap/Contents/MacOS/foo)
+// foo.clap -> foo.dll dans le meme dossier (sur mac ya des logiciels qui
+// donnent foo.clap et dautres foo.clap/Contents/MacOS/foo)
 static bool	entry_init(const char *path)
 {
 	if (g_inits)
@@ -2064,8 +2070,8 @@ static void	entry_deinit(void)
 	}
 	g_probed = 0;
 	g_ok = 0;
-	// the VST2 bridge stays loaded: a host may still hold threads of it for a
-	// moment
+	// le pont reste chargé, le logiciel peut encore avoir un de ses threads
+	// dedans un petit moment
 }
 
 static const void	*entry_factory(const char *id)
@@ -2079,4 +2085,4 @@ VB_EXPORT const	clap_plugin_entry_t clap_entry = {
 VB_EXPORT	int VST2BridgeClap(void)
 {
 	return 1;
-}	// marker for the patcher
+}	// une marque pour le patcher

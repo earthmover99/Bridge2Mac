@@ -1,24 +1,29 @@
-// protocol.h - the link between the bridge DLL (stub.c, loaded by the host) and the helper process (host.c, which
-// loads the real plugin). One shared-memory block per plugin instance; no pointers in it, the layout is the same
-// for 32-bit and 64-bit builds. See docs/technical.md for the full description.
+// protocol.h : comment le pont (stub.c, chargé par le logiciel) parle au
+// lecteur (host.c, qui charge le vrai plugin). un bloc de memoire partagée par
+// plugin, sans pointeurs dedans, pareil en 32 et en 64 bits.
 //
-// Three channels, each a stack of call frames (calls can nest: a host call may make the plugin call back into
-// the host, which may call the plugin again ...):
-//   main   host GUI / control thread <-> helper main (window) thread. Both sides may start a call; a named
-//          mutex (Linux / macOS: the lock word VbChan.lock) decides who starts the outermost one.
-//   audio  host audio thread <-> helper audio thread. Only the bridge starts calls (process, and any other call
-//          made on the thread that runs process); the plugin's callbacks from its audio thread nest inside.
-//   aux    callbacks from other threads of the plugin -> bridge (one at a time).
-// Linux / macOS (the CLAP runs the helper under Wine): the block is a file that both sides map, and each signal is one
-// byte on one of four loopback TCP connections instead of a named event:
-//   M  bridge -> helper: main_h        helper -> bridge: main_s, ready
-//   V                                  helper -> bridge: main_v
-//   A  bridge -> helper: audio_h       helper -> bridge: audio_s
-//   X  bridge -> helper: aux_h         helper -> bridge: aux_s
-// PontVST on macOS: the audio channel does not use its connection when both sides can wait on shared memory directly
-// (VbInfo.direct). A signal is then an increment of audio.lock (to the helper) or audio.owner (to the bridge) and a wake
-// of that address. Through Wine each signal would pass through wineserver, one process that all plugins share.
-// Large chunks go through files of their own (the frame names the file).
+// 3 canaux, chacun une pile dappels (ca peut simbriquer : le logiciel appelle
+// le plugin, qui rappelle le logiciel, qui rappelle le plugin ...) :
+//   main   linterface du logiciel <-> le thread principal du lecteur. les deux
+//   peuvent commencer, un mutex nommé (linux / mac : le mot VbChan.lock) decide
+//   qui passe en premier
+//   audio  le thread du son du logiciel <-> celui du lecteur. ya que le pont
+//   qui commence (process, et tout ce qui est appelé sur ce thread), les
+//   retours du plugin simbriquent dedans
+//   aux    les autres threads du plugin -> le pont (un a la fois)
+// linux / mac (le CLAP lance le lecteur avec wine) : le bloc est un fichier
+// ouvert des deux cotés, et chaque signal est un octet sur une des 4 connexions
+// locales au lieu dun event :
+//   M  pont -> lecteur : main_h        lecteur -> pont : main_s, ready
+//   V                                  lecteur -> pont : main_v
+//   A  pont -> lecteur : audio_h       lecteur -> pont : audio_s
+//   X  pont -> lecteur : aux_h         lecteur -> pont : aux_s
+// sur mac le son passe meme pas par sa connexion qd les deux cotés peuvent
+// attendre direct sur la memoire partagée (VbInfo.direct) : un signal c +1 sur
+// audio.lock (vers le lecteur) ou audio.owner (vers le pont) et un reveil.
+// sinon avec wine tout passe par wineserver, un seul processus pour tous les
+// plugins, et ca rame.
+// les gros paquets passent par des fichiers a part (leur nom est dans lappel)
 #ifndef VB_PROTOCOL_H
 #define VB_PROTOCOL_H
 #include <stdint.h>
@@ -26,17 +31,17 @@
 
 #define VB_MAGIC 0x56324252u // 'V2BR'
 #define VB_VERSION 2
-#define VB_MAXDEPTH 8 // nested calls per channel
-// bytes passed by pointer per call (larger chunks use a mapping of their own)
+#define VB_MAXDEPTH 8 // combien dappels imbriqués par canal
+// octets quon passe par appel (les plus gros ont leur propre fichier)
 #define VB_FRAME_DATA 65536
-#define VB_MAXCH 32 // audio channels each way
-// longest piece of a process call (longer calls are split)
+#define VB_MAXCH 32 // canaux audio dans chaque sens
+// le plus long bout de son dun coup (si c plus long on coupe)
 #define VB_MAXFRAMES 4096
-// events queued for the next process call and sent in VbAudio
+// evenements gardés pour le prochain bloc et envoyés dans VbAudio
 #define VB_MAXEVENTS_TO_PLUGIN 1024
-// events returned by audioMasterProcessEvents in VbFrame.data
+// evenements renvoyés par audioMasterProcessEvents dans VbFrame.data
 #define VB_MAXEVENTS_TO_HOST 1024
-#define VB_SYSEX_MAX 65536 // SysEx bytes per piece
+#define VB_SYSEX_MAX 65536 // octets SysEx par bout
 
 enum
 {
@@ -54,18 +59,20 @@ enum
 
 enum
 {	// VbFrame.kind
-	// bridge -> helper: dispatcher(op, index, value, data, opt)
+	// pont -> lecteur : dispatcher(op, index, value, data, opt)
 	VB_K_DISPATCH = 1,
 	VB_K_SETPARAM,	// index, opt
 	VB_K_GETPARAM,	// index -> opt
-	// audio channel: op = VB_P_*, value = frames (data in VbAudio)
+	// canal audio : op = VB_P_*, value = nombre dechantillons (le son est dans
+	// VbAudio)
 	VB_K_PROCESS,
-	// data = mapping name: helper copies the chunk of the last effGetChunk into
-	// it
+	// data = le nom du fichier, le lecteur met dedans le resultat du dernier
+	// effGetChunk
 	VB_K_READ_CHUNK,
 	VB_K_QUIT,
-	VB_K_MASTER,	// helper -> bridge: audioMaster(op, index, value, data, opt)
-	// index 1 = show, 0 = hide the editor window (Linux / macOS CLAP)
+	// lecteur -> pont : audioMaster(op, index, value, data, opt)
+	VB_K_MASTER,
+	// index 1 = montre la fenetre, 0 = la cache (CLAP linux / mac)
 	VB_K_EDITOR_SHOW
 };
 
@@ -78,16 +85,16 @@ enum
 
 enum
 {	// VbFrame.flags
-	// effSetChunk: data holds the name of a mapping (net: a file) with the
-	// chunk
+	// effSetChunk : data c le nom dun mapping (net: un fichier) avec les
+	// donnees dedans
 	VB_F_MAPPED = 1,
-	// effEditOpen (Linux): a bare window titled "VST2Bridge <token>", moved
-	// into the host's X11 window by the CLAP
+	// effEditOpen (linux) : fenetre nue qui sappelle "VST2Bridge <token>", le
+	// CLAP la met dans celle du logiciel
 	VB_F_TOPLEVEL = 2,
-	// effEditOpen (macOS): an invisible window under the host's view, which
-	// shows its picture (VbView)
+	// effEditOpen (mac) : fenetre invisible sous la vue du logiciel, qui montre
+	// son image (VbView)
 	VB_F_EMBED = 8,
-	// effEditOpen (macOS): a window of its own with a title bar
+	// effEditOpen (mac) : fenetre a part avec sa barre
 	VB_F_FLOATING = 4
 };
 
@@ -98,25 +105,25 @@ typedef struct
 	float		opt;
 	int32_t		pad0;
 	int64_t		ret;
-	uint32_t	len, pad1;	// bytes used in data (request in, reply out)
+	// octets utilisés dans data (demande a laller, reponse au retour)
+	uint32_t	len, pad1;
 	uint8_t		data[VB_FRAME_DATA];
 } VbFrame;
 
 typedef struct
 {
-	volatile int32_t	depth;	// frames in use
-	// kind of the last message: VB_MSG_REQ (frame depth-1 waits) or
-	// VB_MSG_REPLY
+	volatile int32_t	depth;	// combien dappels en cours
+	// le dernier message : VB_MSG_REQ (lappel depth-1 attend) ou VB_MSG_REPLY
 	volatile int32_t	msg;
-	// main channel: side that started the outermost call
+	// canal main : qui a commencé le premier appel
 	volatile int32_t	owner;
-	// main channel, Linux / macOS: 0 or the side that holds the lock (replaces
-	// the mutex)
+	// canal main, linux / mac : 0 ou celui qui a le verrou (remplace le mutex)
 	volatile int32_t	lock;
 	VbFrame				f[VB_MAXDEPTH];
 } VbChan;
 
-// a MIDI or SysEx event (VstMidiEvent / VstMidiSysexEvent without pointers)
+// un evenement MIDI ou SysEx (VstMidiEvent / VstMidiSysexEvent sans les
+// pointeurs)
 typedef struct
 {
 	int32_t		type;	// kVstMidiType / kVstSysExType
@@ -128,15 +135,15 @@ typedef struct
 	uint32_t	sysex_off, sysex_len;
 } VbEvent;
 
-// the plugin's AEffect fields, refreshed by the helper before every message
+// les infos AEffect du plugin, le lecteur les met a jour avant chaque message
 typedef struct
 {
 	int32_t				numPrograms, numParams, numInputs, numOutputs, flags, initialDelay,
 		uniqueID, version;
 	float				ioRatio;
 	int32_t				has_replacing, has_double;
-	// audio signals: 1 = the bridge can do without the connection, 2 = so can
-	// the helper: they do
+	// signaux du son : 1 = le pont peut se passer de la connexion, 2 = le
+	// lecteur aussi, donc on sen passe
 	volatile int32_t	direct;
 } VbInfo;
 
@@ -146,42 +153,42 @@ typedef struct
 	uint32_t	n_events, sysex_bytes;
 	VbEvent		events[VB_MAXEVENTS_TO_PLUGIN];
 	uint8_t		sysex[VB_SYSEX_MAX];
-	// float pieces use the first half of each row as float[]
+	// qd le son est en float ca prend que la premiere moitié de chaque ligne
 	double		in[VB_MAXCH][VB_MAXFRAMES];
 	double		out[VB_MAXCH][VB_MAXFRAMES];
 } VbAudio;
 
-// The editor inside the host's window (PontVST on macOS). A window of another
-// process cannot be a child of the host's, but its picture can be shown there:
-// pont-natif.dylib offers it as a Core Animation context, and the CLAP puts a
-// CALayerHost with that number in the host's view. The real window lies at the
-// same place, invisible, and takes the mouse only while it is over a visible
-// part of the view: clicks and drags reach the plugin as usual. It never
-// becomes active, so the keyboard stays with the host.
+// linterface dans la fenetre du logiciel (mac). on peut pas mettre la fenetre
+// dun autre processus dedans, mais on peut montrer son image : pont-natif.dylib
+// la donne (Core Animation) et le CLAP laffiche avec un CALayerHost.
+// la vraie fenetre est au meme endroit, invisible, et elle prend la souris que
+// qd elle est sur la partie visible : comme ca les clics arrivent au plugin
+// normalement. elle devient jamais active, donc le clavier reste au logiciel
 typedef struct
 {
-	char				title[40];	// helper: title of the window
-	volatile uint32_t	context;	// helper: number of the context, 0 = none (yet)
-	volatile int32_t	window;		// helper: number of the window
-	// bridge: top left corner of the view on the screen, y down from the top of
-	// the main screen
+	char				title[40];	// lecteur : le titre de la fenetre
+	// lecteur : le numero de limage, 0 = pas encore
+	volatile uint32_t	context;
+	volatile int32_t	window;		// lecteur : le numero de la fenetre
+	// pont : le coin en haut a gauche de la vue a lecran, y descend depuis le
+	// haut de lecran principal
 	volatile int32_t	x, y;
-	volatile int32_t	mouse;	// bridge: 1 = the window takes the mouse
+	volatile int32_t	mouse;	// pont : 1 = la fenetre prend la souris
 } VbView;
 
 typedef struct
 {
 	uint32_t			magic, version;
-	int32_t				ok;	// set by the helper before "ready": 1 = plugin loaded
-	// the user closed the floating editor window (macOS); the CLAP tells the
-	// host
+	// mis par le lecteur avant "ready" : 1 = plugin chargé
+	int32_t				ok;
+	// on a fermé la fenetre a part (mac), le CLAP le dit au logiciel
 	volatile int32_t	editor_closed;
 
 	union
 	{
 		char	error[256];
 		VbView	view;
-	};	// error: until "ready", if ok is 0; view: from then on
+	};	// error : jusqua "ready" si ok vaut 0. view : apres
 
 	VbInfo	info;
 	VbChan	main, audio, aux;
@@ -194,21 +201,22 @@ _Static_assert(4 + VB_MAXEVENTS_TO_HOST * sizeof(VbEvent) <= VB_FRAME_DATA,
 	"MIDI output fits in a frame");
 _Static_assert(sizeof(VbInfo) == 48, "VbInfo layout");
 
-// object names: "Local\V2B<host pid>_<n>_<suffix>"
+// le nom des objets : "Local\V2B<pid du logiciel>_<n>_<suffixe>"
 #define VB_OBJ_MAP "m"
-#define VB_OBJ_READY "r"   // helper -> bridge: plugin loaded (or failed)
-#define VB_OBJ_MUTEX "x"   // main channel: who starts the outermost call
-#define VB_OBJ_MAIN_H "mh" // -> helper main thread
-#define VB_OBJ_MAIN_S "ms" // -> bridge, call started by the bridge
-// -> bridge, call started by the helper (served by the bridge's server thread)
+#define VB_OBJ_READY "r"   // lecteur -> pont : plugin chargé (ou raté)
+#define VB_OBJ_MUTEX "x"   // canal main : qui commence le premier appel
+#define VB_OBJ_MAIN_H "mh" // -> thread principal du lecteur
+#define VB_OBJ_MAIN_S "ms" // -> pont, appel commencé par le pont
+// -> pont, appel commencé par le lecteur (c le thread serveur du pont qui
+// repond)
 #define VB_OBJ_MAIN_V "mv"
 #define VB_OBJ_AUDIO_H "ah"
 #define VB_OBJ_AUDIO_S "as"
 #define VB_OBJ_AUX_H "xh"
 #define VB_OBJ_AUX_S "xs"
-#define VB_OBJ_CHUNK "c" // + a number: a mapping for one large chunk
+#define VB_OBJ_CHUNK "c" // + un numero : la place pour un gros paquet
 
-// the stub's marker export: the patcher skips DLLs that have it (they are
-// bridges, not plugins)
+// la marque du pont : le patcher saute les DLL qui lont (c des ponts, pas des
+// plugins)
 #define VB_STUB_EXPORT "VST2BridgeStub"
 #endif

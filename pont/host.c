@@ -1,12 +1,16 @@
 #include <xmmintrin.h>
-// host.c - the helper process. Built twice from this file: vst2bridge-host32.exe (runs 32-bit plugins for the
-// 64-bit bridge) and vst2bridge-host64.exe (runs 64-bit plugins for the 32-bit bridge).
-//   vst2bridge-hostNN.exe <plugin.dll> <object prefix> <shell id> <host pid>            Windows bridge: named objects
-//   vst2bridge-hostNN.exe <plugin.dll> net:<port>:<token>:<shared file> <shell id> 0     Linux / macOS CLAP (under Wine)
-// Loads one plugin and serves the bridge's calls (protocol.h): the main thread runs the window message loop and the
-// calls of the host's GUI / control thread, a second thread the calls of the host's audio thread.
-// Under Wine (net:) the shared memory is a file of the Linux / macOS side, the signals travel over four loopback TCP
-// connections (one byte per signal) and a lock word in shared memory replaces the named mutex (see protocol.h).
+// host.c : le lecteur, c lui qui charge le vrai plugin. on le compile 2 fois :
+// vst2bridge-host32.exe (plugins 32 bits) et vst2bridge-host64.exe (plugins 64
+// bits).
+//   vst2bridge-hostNN.exe <plugin.dll> <prefixe> <shell id> <pid du logiciel>
+//   pont windows : objets nommés
+//   vst2bridge-hostNN.exe <plugin.dll> net:<port>:<token>:<fichier partagé>
+//   <shell id> 0     CLAP linux / mac (avec wine)
+// il charge un plugin et repond au pont (protocol.h) : le thread principal gere
+// les fenetres et linterface, un deuxieme thread gere le son.
+// avec wine (net:) la memoire partagée est un fichier du mac, les signaux
+// passent par 4 connexions locales (un octet par signal) et un mot dans la
+// memoire partagée remplace le mutex (voir protocol.h)
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
 #include <windows.h>
@@ -25,29 +29,31 @@ typedef struct
 {
 	HANDLE	ev;
 	SOCKET	s;
-} Sig;	// a signal to the bridge: a named event, or (net:) a byte on a socket
+} Sig;	// un signal vers le pont : un event, ou (net:) un octet sur la connexion
 
 static VbShared			*sh;
-// signals from the bridge (net: local events fed by readers)
+// les signaux du pont (net: des events a nous, remplis par les threads qui
+// lisent)
 static HANDLE			mutex, ev_main_h, ev_audio_h, ev_aux_h;
 static Sig				sig_ready, sig_main_s, sig_main_v, sig_audio_s, sig_aux_s;
-static int				net;	// 1: run by the Linux / macOS CLAP under Wine
-// net: title of the editor window the Linux CLAP looks for
+// 1 : c le CLAP linux / mac qui nous lance avec wine
+static int				net;
+// net: le titre de la fenetre que le CLAP linux cherche
 static char				title[64];
 static AEffect			*fx;
 static DWORD			main_tid, audio_tid;
-// >0: the thread takes part in a call on its channel
+// >0 : ce thread est dans un appel en cours
 static int				main_active, audio_active;
 static CRITICAL_SECTION	aux_cs;
 static volatile LONG	quitting, closing;
 static int32_t			shell_id;
 static void				*chunk_ptr;
-static size_t			chunk_size;	// result of the last effGetChunk
+static size_t			chunk_size;	// la taille du dernier effGetChunk
 static HWND				editor_wnd;
-// ed_mode: 0 child of the host's window, VB_F_TOPLEVEL, VB_F_FLOATING
+// ed_mode : 0 dans la fenetre du logiciel, VB_F_TOPLEVEL, VB_F_FLOATING
 static int				editor_open, ed_w, ed_h, ed_mode;
 static int				block_time_valid;
-// per channel: the plugin keeps the pointer until its next call
+// un par connexion : le plugin garde le pointeur jusqua son prochain appel
 static VstTimeInfo		time_info[3];
 static char				directory[VB_STR_MAX];
 static wchar_t			plugin_path[MAX_PATH];
@@ -86,10 +92,10 @@ static void	fill_info(void)
 	i->has_double = fx->processDoubleReplacing != 0;
 }
 
-// -----------------------------------------------------------------------------
-// channel plumbing
+// ---- la communication avec le pont
 
-static int	direct;	// audio signals without Wine: see protocol.h, natif.m
+// les signaux du son sans passer par wine : voir protocol.h et natif.m
+static int	direct;
 
 static void	sig_set(Sig *g)
 {
@@ -97,7 +103,7 @@ static void	sig_set(Sig *g)
 	{
 		InterlockedIncrement((volatile LONG *)&sh->audio.owner);
 		return;
-	}	// the wake follows in hwait
+	}	// le reveil se fait apres, dans hwait
 	if (g->s != INVALID_SOCKET)
 	{
 		char	b = 1;
@@ -109,7 +115,8 @@ static void	sig_set(Sig *g)
 
 static int	hwait(HANDLE ev, int pump)
 {
-	// One byte per request or nested reply. The audio thread owns this socket.
+	// un octet par demande ou par reponse. cette connexion est que pour le
+	// thread du son
 	if (direct && ev == ev_audio_h && GetCurrentThreadId() == audio_tid)
 	{
 		static LONG	seen;
@@ -149,7 +156,7 @@ static Sig	*main_to_stub(void)
 	return sh->main.owner == VB_OWNER_HELPER ? &sig_main_v : &sig_main_s;
 }
 
-// serves the request on top of ch and replies
+// fait la demande du dessus de la pile et repond
 static void	serve_top(VbChan *ch, int *active, Sig *to)
 {
 	MemoryBarrier();
@@ -164,7 +171,7 @@ static void	serve_top(VbChan *ch, int *active, Sig *to)
 	sig_set(to);
 }
 
-// one call to the bridge; serves its nested calls meanwhile
+// un appel vers le pont, et on repond a ceux quil nous fait pendant ce temps
 static int	hexchange(
 	VbChan *ch, Sig *to, HANDLE in, int pump, int *active, Req *r)
 {
@@ -211,12 +218,12 @@ static int	hexchange(
 	return ok;
 }
 
-// main thread, outside a call: take the mutex; serve the bridge's calls while
-// waiting for it
+// thread principal, hors dun appel : prend le mutex et repond au pont en
+// attendant
 static int	lock_main(void)
 {
 	if (net)
-	{	// the lock word in shared memory (contention is rare: poll it)
+	{	// le verrou dans la memoire partagée (on se marche rarement dessus, donc on regarde en boucle)
 		for (;;)
 		{
 			if (InterlockedCompareExchange(
@@ -280,15 +287,14 @@ static int	call_host(Req *r)
 	if (me == audio_tid && audio_active)
 		return hexchange(
 			&sh->audio, &sig_audio_s, ev_audio_h, 0, &audio_active, r);
-	EnterCriticalSection(&aux_cs);	// any other thread of the plugin
+	EnterCriticalSection(&aux_cs);	// un autre thread du plugin
 	int	dummy = 0;
 	int	ok = hexchange(&sh->aux, &sig_aux_s, ev_aux_h, 0, &dummy, r);
 	LeaveCriticalSection(&aux_cs);
 	return ok;
 }
 
-// -----------------------------------------------------------------------------
-// plugin -> host
+// ---- plugin -> logiciel
 
 static intptr_t VSTCALL	master(
 	AEffect *e, int32_t op, int32_t idx, intptr_t val, void *ptr, float opt)
@@ -334,7 +340,7 @@ static intptr_t VSTCALL	master(
 			{
 				r.out = ptr;
 				r.out_cap = 256;
-			}	// kVstMaxVendorStrLen / kVstMaxProductStrLen are 64
+			}	// kVstMaxVendorStrLen / kVstMaxProductStrLen c 64
 			return call_host(&r) ? (intptr_t)r.ret : 0;
 		case M_SPECIAL:
 			switch (op)
@@ -374,7 +380,7 @@ static intptr_t VSTCALL	master(
 					}
 					return call_host(&r) ? (intptr_t)r.ret : 0;
 				case audioMasterProcessEvents:
-				{	// MIDI out of the plugin
+				{	// le MIDI qui sort du plugin
 					const VstEvents	*evs = (const VstEvents *)ptr;
 					if (!evs || evs->numEvents <= 0)
 						return 0;
@@ -427,7 +433,8 @@ static intptr_t VSTCALL	master(
 							continue;
 						n++;
 					}
-					// pack: the events, then the SysEx bytes right behind them
+					// on met les evenements, puis les octets SysEx juste
+					// derriere
 					if (n < cnt)
 						memmove(buf + 4 + n * sizeof(VbEvent), sx, sx_used);
 					memcpy(buf, &n, 4);
@@ -440,31 +447,30 @@ static intptr_t VSTCALL	master(
 			}
 			return 0;
 		default:
-			return 0;	// M_REFUSE: not supported across processes
+			return 0;	// M_REFUSE : ca passe pas entre deux processus
 	}
 }
 
-// -----------------------------------------------------------------------------
-// editor window
+// ---- la fenetre du plugin
 
 static LRESULT CALLBACK	ed_proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
 {
 	if (m == WM_TIMER && fx && editor_open)
 	{
-		// A plugin that opens a modal dialog (MessageBox, DialogBox) runs its
-		// own message loop on this thread and does not look at ev_main_h, while
-		// the host is blocked in a call waiting for us and shares our input
-		// queue, so the dialog never gets its clicks (Hypersonic 2, #30).
-		// Timers are dispatched by modal loops: serve here. effEditClose is
-		// left to the main loop (it destroys this window); and nothing runs
-		// after it closed the editor.
+		// si le plugin ouvre un message (MessageBox, DialogBox) il tourne en
+		// boucle sur ce thread et regarde plus ev_main_h, alors que le logiciel
+		// est bloqué a nous attendre : du coup le message recoit jamais les
+		// clics (Hypersonic 2, #30).
+		// les timers marchent encore dans ces boucles, donc on repond ici.
+		// effEditClose on le laisse a la boucle principale (ca detruit cette
+		// fenetre), et rien tourne apres
 		VbChan	*mc = &sh->main;
 		int		pending = mc->msg == VB_MSG_REQ && mc->depth >= 1;
 		if (!main_active && pending &&
 			mc->f[mc->depth - 1].op != effEditClose &&
 			WaitForSingleObject(ev_main_h, 0) == WAIT_OBJECT_0)
 			serve_top(mc, &main_active, main_to_stub());
-		// stay under the host's view
+		// reste sous la vue du logiciel
 		if (editor_open && ed_mode == VB_F_EMBED)
 		{
 			static int	x, y;
@@ -490,12 +496,12 @@ static LRESULT CALLBACK	ed_proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
 		ShowWindow(w, SW_HIDE);
 		sh->editor_closed = 1;
 		return 0;
-	}	// closing only hides it
-	// The editor is a child of the host's window, which belongs to another
-	// process. DefWindowProc would pass a wheel message the plugin did not use
-	// up to that window with a blocking SendMessage while the host turns the
-	// wheel into effVendorSpecific('stCA', 'Whee') and waits for this thread:
-	// both wait for each other (FL Studio hang, #30).
+	}	// fermer ca la cache juste
+	// linterface est dans la fenetre du logiciel, qui est dans un autre
+	// processus. si le plugin se sert pas de la molette, DefWindowProc la
+	// renvoie au logiciel en attendant sa reponse, sauf que le logiciel nous
+	// attend aussi avec effVendorSpecific('stCA', 'Whee') : tout le monde
+	// sattend et FL freeze (#30)
 	if (m == WM_MOUSEWHEEL || m == WM_MOUSEHWHEEL)
 		return 0;
 	return DefWindowProcW(w, m, wp, lp);
@@ -512,10 +518,10 @@ static void	edit_rect(void)
 	}
 }
 
-// mode 0: a child of the host's window (Windows); VB_F_TOPLEVEL: a bare popup
-// with a known title that the Linux CLAP moves into the host's X11 window;
-// VB_F_FLOATING: a window of its own with a title bar (macOS, cannot be
-// embedded)
+// mode 0 : dans la fenetre du logiciel (windows). VB_F_TOPLEVEL : fenetre nue
+// avec un titre connu, le CLAP linux la met dans celle du logiciel.
+// VB_F_FLOATING : fenetre a part avec sa barre (mac, qd on peut pas la mettre
+// dedans)
 static intptr_t	edit_open(HWND parent, int mode)
 {
 	static int	registered;
@@ -585,8 +591,8 @@ static intptr_t	edit_open(HWND parent, int mode)
 			WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 0, ed_w, ed_h, 0,
 			0, GetModuleHandleW(0), 0);
 	}
-	else	// a child of the host's window, although that window belongs to
-			// another process (Windows allows this)
+	else	// dans la fenetre du logiciel, meme si elle est
+			// dans un autre processus (windows accepte)
 		editor_wnd = CreateWindowExW(0, L"VST2BridgeEditor", L"",
 			WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 0, ed_w, ed_h,
 			parent, 0, GetModuleHandleW(0), 0);
@@ -594,7 +600,8 @@ static intptr_t	edit_open(HWND parent, int mode)
 		return 0;
 	intptr_t	ret = fx->dispatcher(fx, effEditOpen, 0, 0, editor_wnd, 0);
 	editor_open = 1;
-	edit_rect();	// some plugins know their size only once open
+	// ya des plugins qui connaissent leur taille quune fois ouverts
+	edit_rect();
 	RECT	rc = {0, 0, ed_w, ed_h};
 	if (mode == VB_F_FLOATING)
 		AdjustWindowRectEx(&rc, GetWindowLongW(editor_wnd, GWL_STYLE), FALSE,
@@ -603,7 +610,7 @@ static intptr_t	edit_open(HWND parent, int mode)
 		SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE);
 	SetTimer(editor_wnd, 1, 50, 0);
 	if (mode == VB_F_EMBED)
-	{	// before it shows: natif.m makes it invisible
+	{	// avant quelle saffiche, natif.m la rend invisible
 		wchar_t	n[64];
 		_snwprintf(
 			n, 64, L"PontVST vue %lx", (unsigned long)(uintptr_t)&sh->view);
@@ -631,8 +638,7 @@ static void	edit_close(void)
 	sh->editor_closed = 0;
 }
 
-// -----------------------------------------------------------------------------
-// host -> plugin
+// ---- logiciel -> plugin
 
 static void	do_process(VbFrame *f)
 {
@@ -709,14 +715,15 @@ static void	do_process(VbFrame *f)
 		fx->processReplacing(fx, (float **)ins, (float **)outs, n);
 	else if (fx->process)
 		fx->process(fx, (float **)ins, (float **)outs,
-			n);	// accumulates into the cleared outputs
+			n);	// ca additionne dans les sorties remises a zero
 	f->len = 0;
 }
 
-// the Linux file system is drive Z: under Wine
+// avec wine, les fichiers linux sont sur le disque Z
 static void	wine_path(char *out, size_t n, const char *unix_path)
 {
-	// PontVST: files inside drive C: (its Mac path is VB_ROOT), no drive Z:
+	// chez nous ya pas de disque Z, les fichiers sont dans le disque C (son
+	// chemin sur le mac c VB_ROOT)
 	char	root[1024];
 	DWORD	rl = GetEnvironmentVariableA("VB_ROOT", root, sizeof root);
 	if (rl && rl < sizeof root && !strncmp(unix_path, root, rl) &&
@@ -739,12 +746,12 @@ static HANDLE	map_file(const char *unix_path, DWORD size)
 	if (f == INVALID_HANDLE_VALUE)
 		return 0;
 	HANDLE	m = CreateFileMappingA(f, 0, PAGE_READWRITE, 0, size, 0);
-	CloseHandle(f);	// the mapping keeps the file open
+	CloseHandle(f);	// le mapping garde le fichier ouvert
 	return m;
 }
 
-// a mapping for one large chunk: a named mapping (Windows) or a file of the
-// Linux / macOS side (net:)
+// de la place pour un gros paquet de donnees : un mapping nommé (windows) ou un
+// fichier du coté linux / mac (net:)
 static void	*open_view(const char *name, HANDLE *m)
 {
 	*m = net ? map_file(name, 0)
@@ -965,11 +972,10 @@ static void	serve_req(VbFrame *f)
 	}
 }
 
-// -----------------------------------------------------------------------------
-// threads
+// ---- les threads
 
-// names the calling thread. Under PontVST that also asks pont-natif.dylib
-// (natif.m) for what macOS has to do for it.
+// donne un nom au thread. sur mac ca dit aussi a pont-natif.dylib (natif.m) ce
+// que macOS doit faire pour lui
 static void	name_thread(const wchar_t *name)
 {
 	typedef HRESULT(WINAPI * Set)(HANDLE, PCWSTR);
@@ -979,12 +985,12 @@ static void	name_thread(const wchar_t *name)
 		set(GetCurrentThread(), name);
 }
 
-static int	converted;	// x87 functions that x87.h converted
+static int	converted;	// combien de fonctions x87.h a converties
 
 static DWORD WINAPI	audio_thread(LPVOID a)
 {
 	audio_tid = GetCurrentThreadId();
-	// FTZ and DAZ on the audio thread only; x87 code keeps denormals
+	// FTZ et DAZ que sur le thread du son, le x87 garde les denormaux
 	if (!converted)
 		_mm_setcsr(_mm_getcsr() | 0x8040u);
 	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
@@ -997,14 +1003,14 @@ static DWORD WINAPI	audio_thread(LPVOID a)
 		wcscpy(name, L"PontVST audio");
 	name_thread(name);
 	direct = sh->info.direct == 2;
-	SetEvent((HANDLE)a);	// from here on the bridge may call
+	SetEvent((HANDLE)a);	// a partir de la le pont peut nous appeler
 	while (hwait(ev_audio_h, 0) && !quitting)
 		serve_top(&sh->audio, &audio_active, &sig_audio_s);
 	name_thread(L"PontVST fin");
 	return 0;
 }
 
-// the host is gone (crashed): end as well
+// le logiciel est plus la (crash), on sarrete aussi
 static DWORD WINAPI	watchdog(LPVOID a)
 {
 	HANDLE	h = (HANDLE)a;
@@ -1020,8 +1026,8 @@ static void	fail(const char *msg)
 	sig_set(&sig_ready);
 }
 
-// net: one reader per connection turns the bridge's bytes into a local event;
-// the bridge is gone when it closes
+// net: un thread par connexion qui transforme les octets du pont en events. si
+// ca se ferme c que le pont est plus la
 typedef struct
 {
 	SOCKET	s;
@@ -1036,8 +1042,8 @@ static DWORD WINAPI	reader(LPVOID a)
 	{
 		int	n = recv(r->s, b, sizeof b, 0);
 		if (n <= 0)
-			ExitProcess(0);	// the host has ended (or crashed)
-		SetEvent(r->ev);	// one signal at a time: the protocol never sends two
+			ExitProcess(0);	// le logiciel est fermé (ou il a crash)
+		SetEvent(r->ev);	// un signal a la fois, yen a jamais deux
 	}
 	return 0;
 }
@@ -1059,7 +1065,7 @@ static SOCKET	connect_to(int port, const char *token, char kind)
 	}
 	int	one = 1;
 	setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
-	// the token proves the connection is ours
+	// le token prouve que c bien nous
 	char	hello[48];
 	snprintf(hello, sizeof hello, "%.16s%c", token, kind);
 	send(s, hello, (int)strlen(hello), 0);
@@ -1108,7 +1114,8 @@ static int	open_net(char *arg, HANDLE *map)
 	ev_main_h = start_reader(sm);
 	ev_audio_h = NULL;
 	ev_aux_h = start_reader(sx);
-	start_reader(sv);	// nothing comes this way; it notices a closed connection
+	// rien arrive par la, ca sert juste a voir si la connexion se ferme
+	start_reader(sv);
 	return 1;
 }
 
@@ -1178,13 +1185,13 @@ int WINAPI	WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show)
 	InitializeCriticalSection(&aux_cs);
 	main_tid = GetCurrentThreadId();
 	name_thread(L"PontVST");
-	// net: the closed connections tell instead
+	// net: on le voit avec les connexions fermées
 	HANDLE	hp_ = host_pid ? OpenProcess(SYNCHRONIZE, FALSE, host_pid) : 0;
 	if (hp_)
 		CreateThread(0, 0, watchdog, hp_, 0, 0);
 
-	// the plugin finds its files next to itself (the bridge also starts the
-	// helper in the plugin's folder)
+	// le plugin trouve ses fichiers a coté de lui (le pont lance aussi le
+	// lecteur dans son dossier)
 	HMODULE	dll = LoadLibraryExW(argv[1], 0, LOAD_WITH_ALTERED_SEARCH_PATH);
 	if (!dll)
 	{
@@ -1196,7 +1203,7 @@ int WINAPI	WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show)
 	}
 	X87Stats	xs;
 	x87_accelerate(dll, &xs);
-	converted = xs.translated;	// old plugins under Rosetta: see x87.h
+	converted = xs.translated;	// les vieux plugins avec rosetta : voir x87.h
 	VstMain	entry = (VstMain)(void *)GetProcAddress(dll, "VSTPluginMain");
 	if (!entry)
 		entry = (VstMain)(void *)GetProcAddress(dll, "main");

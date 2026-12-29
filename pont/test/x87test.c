@@ -1,5 +1,5 @@
-// x87test.c - loads the same DLL twice, translates one of them and compares the
-// results bit for bit
+// x87test.c : charge 2 fois le meme DLL, en traduit un et compare les resultats
+// au bit pres
 #include "../x87.h"
 #include <stdio.h>
 #include <xmmintrin.h>
@@ -17,7 +17,7 @@ int	main(void)
 	static const char			*name[] = {"t_filter", "t_clip", "t_int", "t_calls",
 		"t_deep", "t_misc", "t_switch", "t_mode", "t_lib", "t_tiny", "t_flags",
 		"t_type"};
-	// Windows, Nexus, then settings left to the x87 code
+	// windows, nexus, puis des modes quon laisse au x87
 	static const unsigned short	cws[] = {
 		0x27F, 0xC7F, 0x07F, 0x67F, 0xE7F, 0x37F};
 	HMODULE		x = LoadLibraryA("x87a.dll"), y = LoadLibraryA("x87b.dll");
@@ -41,7 +41,7 @@ int	main(void)
 		Fn	f = (Fn)(void *)GetProcAddress(x, name[k]),
 			g = (Fn)(void *)GetProcAddress(y, name[k]);
 		int	jump = *(uint8_t *)(void *)g == 0xE9;
-		// t_switch: gcc keeps its table outside the code, so it stays x87
+		// t_switch : gcc met sa table en dehors du code, donc ca reste en x87
 		if (!jump && k != 6)
 		{
 			printf("%s : pas convertie\n", name[k]);

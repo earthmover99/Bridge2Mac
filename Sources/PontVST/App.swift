@@ -98,14 +98,14 @@ final class Modele: ObservableObject {
 			for f in choix {
 				try e.ajouter(f)
 			}
-			// les nouveaux sont prêts tout de suite
+			// les nouveaux plugins marchent direct
 			for p in e.plugins() where !avant.contains(p.dll) {
 				try e.creerPont(p)
 			}
 		}
 	}
 
-	// Ouvrir un programme n'occupe pas l'appli : il peut rester ouvert longtemps.
+	// ca bloque pas lappli, le programme peut rester ouvert longtemps
 	func ouvrir(_ p: Environnement.Programme) {
 		DispatchQueue.global().async {
 			do {
@@ -129,14 +129,14 @@ struct PontVSTApp: App {
 	}
 }
 
-/// L'état de la fenêtre. Pas de @State : dans les SDK récents c'est une macro, absente sans Xcode complet.
+// letat de la fenetre. pas de @State, ca compile pas si ta pas xcode en entier
 final class EtatFenetre: ObservableObject {
 	@Published var survol = false
 	@Published var aRestaurer: URL?
 	@Published var confirmeZero = false
 }
 
-/// Le logo, noir ou blanc selon l'apparence du Mac.
+// le logo, noir ou blanc selon le mode du mac
 struct Logo: View {
 	private var image: NSImage? {
 		let i = NSImage(named: "logo-petit")

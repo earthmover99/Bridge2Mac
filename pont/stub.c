@@ -1,14 +1,21 @@
-// stub.c - the bridge: a VST2 plugin (AEffect) that runs the real plugin in a helper process. Built three ways:
-//   64-bit Windows DLL: copied as <plugin>_x64.dll next to a 32-bit plugin; runs it in vst2bridge-host32.exe
-//   32-bit Windows DLL: copied as <plugin>_x86.dll next to a 64-bit plugin; runs it in vst2bridge-host64.exe
-//   Linux / macOS: linked into the CLAP (clap.c, <plugin>.clap); runs the plugin of either bitness in the helper of its
-//                  bitness under Wine. Entry vb_stub_main() instead of VSTPluginMain.
-// Windows: the host loads the bridge like any VST2 plugin. The bridge finds the real plugin from its own file name
-// (syxg50_x64.dll -> syxg50.dll in the same folder), starts the helper of the plugin's bitness and passes every
-// call through shared memory (protocol.h); the plugin's calls to the host come back the same way.
-// Hosts with direct bridge support can use VST2BridgeCreateA/W to open a plugin in its original folder.
-// The transport (named events and a mutex on Windows; loopback sockets, a shared file and a lock word elsewhere) is in
-// the two platform blocks below; the calls themselves (exchange, marshalling, audio) are the same on all systems.
+// stub.c : le pont. pour le logiciel c un plugin VST2 normal (AEffect), mais le
+// vrai plugin tourne dans le lecteur. compilé de 3 facons :
+//   DLL windows 64 bits : copié en <plugin>_x64.dll a coté dun plugin 32 bits,
+//   le lance dans vst2bridge-host32.exe
+//   DLL windows 32 bits : copié en <plugin>_x86.dll a coté dun plugin 64 bits,
+//   le lance dans vst2bridge-host64.exe
+//   linux / mac : mis dans le CLAP (clap.c, <plugin>.clap), lance le plugin 32
+//   ou 64 bits dans le bon lecteur avec wine. on entre par vb_stub_main() au
+//   lieu de VSTPluginMain
+// windows : le logiciel charge le pont comme nimporte quel VST2. le pont trouve
+// le vrai plugin avec son propre nom (syxg50_x64.dll -> syxg50.dll dans le meme
+// dossier), lance le lecteur et fait tout passer par la memoire partagée
+// (protocol.h). les reponses du plugin reviennent pareil. les logiciels qui
+// connaissent le pont peuvent ouvrir un plugin dans son dossier avec
+// VST2BridgeCreateA/W.
+// les signaux (events et mutex sur windows, connexions locales, fichier partagé
+// et verrou ailleurs) sont dans les deux blocs plus bas. le reste (appels,
+// donnees, son) est pareil partout
 #ifndef _WIN32
 	#define _GNU_SOURCE
 #endif
@@ -48,7 +55,7 @@ extern char	**environ;
 #include "protocol.h"
 #include "marshal.h"
 
-// the signals
+// les signaux
 enum
 {
 	S_READY,
@@ -64,35 +71,40 @@ enum
 
 typedef struct
 {
-	AEffect				fx;	// first member: the host's AEffect* is also the Inst*
+	// toujours en premier : le AEffect* du logiciel c aussi le Inst*
+	AEffect				fx;
 	AudioMasterCallback	master;
 	VbShared			*sh;
 	volatile int32_t	dead, stopping, loading;
-	// bridge thread taking part in the current main-channel call
+	// le thread du pont qui est dans lappel en cours sur le canal main
 	volatile vb_tid		main_tid;
-	// thread that last called process: its calls use the audio channel
+	// le dernier thread qui a fait du son : ses appels passent par le canal
+	// audio
 	volatile vb_tid		process_tid;
 	vb_mutex			audio_cs, ev_cs;
 #ifdef _WIN32
 	HANDLE	proc, job, map, mutex, sig[S_N];
 	HANDLE	srv_thread, aux_thread;
 	char	prefix[64];
-	// on the host's editor thread: sizeWindow requests are run there
+	// sur le thread de linterface du logiciel : c la quon change la taille de
+	// la fenetre
 	HWND	msgwnd;
 #else
 	pid_t		pid;
-	int			fd[4], shm_fd, threads;	// connections M, V, A, X (see protocol.h)
+	// les connexions M, V, A, X (voir protocol.h)
+	int			fd[4], shm_fd, threads;
 	pthread_t	srv_thread, aux_thread;
 	char		shm_path[PATH_MAX], token[24];
 	int			direct;
-	uint32_t	seen;	// audio signals through shared memory (protocol.h)
+	// les signaux du son par la memoire partagée (protocol.h)
+	uint32_t	seen;
 #endif
 	ERect		rect;
 	uint8_t		*chunk;
 	size_t		chunk_cap;
 	uint8_t		*spk[2];
 	size_t		spk_cap[2];
-	// events of effProcessEvents wait here for the next process call
+	// les evenements de effProcessEvents attendent ici le prochain bloc
 	uint32_t	n_ev, sysex_n;
 	VbEvent		ev[VB_MAXEVENTS_TO_PLUGIN];
 	uint8_t		sysex[VB_SYSEX_MAX];
@@ -105,16 +117,16 @@ typedef struct
 	int64_t		value;
 	float		opt;
 	const void	*in;
-	uint32_t	in_len;	// request data
+	uint32_t	in_len;	// les donnees de la demande
 	void		*out;
-	uint32_t	out_cap;	// where the reply data goes
+	uint32_t	out_cap;	// la ou va la reponse
 	uint32_t	out_len;
 	int64_t		ret;
 	float		ret_opt;
 } Req;
 
 typedef struct
-{	// a mapping for one chunk larger than a frame
+{	// la place pour un paquet trop gros pour un appel
 	void	*view;
 	size_t	n;
 #ifdef _WIN32
@@ -142,8 +154,7 @@ typedef struct
 } StartPaths;
 
 #ifdef _WIN32
-// =============================================================================
-// Windows: named objects
+// ==== windows : objets nommés
 
 	#ifdef _WIN64
 		#define VB_SUFFIX L"_x64"
@@ -188,8 +199,8 @@ static void	sig_send(Inst *p, int s)
 	SetEvent(p->sig[s]);
 }
 
-// waits for signal s; answers messages sent to this thread's windows meanwhile
-// (pump). 0 = the helper is gone.
+// attend le signal s, et repond aux messages des fenetres pendant ce temps
+// (pump). 0 = le lecteur est plus la
 static int	chan_wait(Inst *p, int s, int pump)
 {
 	HANDLE	w[2] = {p->sig[s], p->proc};
@@ -205,7 +216,7 @@ static int	chan_wait(Inst *p, int s, int pump)
 			MSG	m;
 			PeekMessageW(&m, 0, 0, 0, PM_NOREMOVE);
 			continue;
-		}	// runs the sent messages
+		}	// fait passer les messages envoyés
 		vb_xchg(&p->dead, 1);
 		return 0;
 	}
@@ -269,8 +280,8 @@ static void	make_msgwnd(Inst *p)
 		SetWindowLongPtrW(p->msgwnd, GWLP_USERDATA, (LONG_PTR)p);
 }
 
-// audioMasterSizeWindow started by the plugin's GUI (server thread): run it on
-// the host's editor thread, where hosts expect window changes
+// le plugin veut changer la taille de sa fenetre (thread serveur) : on le fait
+// sur le thread de linterface, c la que les logiciels lattendent
 static intptr_t	size_window(Inst *p, AEffect *fx, VbFrame *f, int on_server)
 {
 	if (!on_server || !p->msgwnd)
@@ -278,7 +289,8 @@ static intptr_t	size_window(Inst *p, AEffect *fx, VbFrame *f, int on_server)
 	DWORD_PTR	res = 0;
 	DWORD		gui = GetWindowThreadProcessId(p->msgwnd, 0);
 	vb_tid		prev = p->main_tid;
-	p->main_tid = gui;	// calls the host makes meanwhile nest in this call
+	// les appels du logiciel pendant ce temps simbriquent dans celui la
+	p->main_tid = gui;
 	if (!SendMessageTimeoutW(p->msgwnd, VB_SIZEWINDOW_MSG, (WPARAM)f->index,
 			(LPARAM)f->value, SMTO_NORMAL, 5000, &res))
 		res = 0;
@@ -345,15 +357,15 @@ static int	plat_start(Inst *p, const StartPaths *paths)
 	p->sh->magic = VB_MAGIC;
 	p->sh->version = VB_VERSION;
 
-	// shell plugins ask for the id of the sub-plugin while they are created;
-	// the helper answers with this one
+	// les plugins "shell" demandent lequel de leurs plugins ouvrir pendant
+	// quils se creent, le lecteur repond avec ca
 	int32_t	shell_id = p->master
 		? (int32_t)p->master(0, audioMasterCurrentId, 0, 0, 0, 0)
 		: 0;
 	_snwprintf(cmd, 4 * MAX_PATH, L"\"%ls\" \"%ls\" %ls %ld %lu", paths->helper,
 		paths->plugin, wpfx, (long)shell_id, GetCurrentProcessId());
 
-	// the helper ends with the host, even if the host crashes
+	// le lecteur se ferme avec le logiciel, meme si il crash
 	p->job = CreateJobObjectW(0, 0);
 	if (p->job)
 	{
@@ -388,7 +400,7 @@ static int	plat_start(Inst *p, const StartPaths *paths)
 	CloseHandle(pi.hThread);
 
 	HANDLE	w[2] = {p->sig[S_READY], p->proc};
-	// big sample sets: loading can take a while
+	// avec des gros packs de sons ca peut etre long a charger
 	DWORD	r = WaitForMultipleObjects(2, w, FALSE, 120000);
 	if (r != WAIT_OBJECT_0)
 	{
@@ -479,14 +491,14 @@ static void	chunk_unmap(Chunk *c)
 }
 
 #else
-// =============================================================================
-// Linux / macOS: Wine, sockets, a shared file
+// ==== linux / mac : wine, connexions, un fichier partagé
 
 static const int	g_sig_fd[S_N] = {0, 0, 0, 1, 2, 2, 3, 3};	// M M M V A A X X
 	#ifdef __APPLE__
-		#define SEND_FLAGS 0 // SO_NOSIGPIPE is set on the sockets instead
+		// a la place on met SO_NOSIGPIPE sur les connexions
+		#define SEND_FLAGS 0
 	#else
-		// a helper that is gone must not kill the host with SIGPIPE
+		// si le lecteur est plus la faut pas que SIGPIPE tue le logiciel
 		#define SEND_FLAGS MSG_NOSIGNAL
 	#endif
 
@@ -503,9 +515,12 @@ static void	log_error(const StartPaths *paths, const char *m)
 	}
 }
 
-// PontVST: <stem>.clap/Contents/Resources/pont.conf tells where everything is (UTF-8, one key=value per line):
-//   dll=<plugin>  helpers=<folder of the two helper exes>  wine=<wine binary>  prefix=<Wine environment>
-// Without that file the bridge works as the original one does (plugin and helpers next to the CLAP).
+// chez nous <plugin>.clap/Contents/Resources/pont.conf dit ou est tout (UTF-8,
+// une ligne cle=valeur) :
+//   dll=<plugin>  helpers=<dossier des deux lecteurs>  wine=<wine>
+//   prefix=<environnement windows>
+// sans ce fichier ca marche comme le pont dorigine (plugin et lecteurs a coté
+// du CLAP)
 typedef struct
 {
 	int		on;
@@ -540,7 +555,7 @@ static void	pont_read(PontConf *c, const StartPaths *paths)
 	c->on = c->dll[0] && c->helpers[0] && c->wine[0] && c->prefix[0];
 }
 
-// shared files inside drive C: (there is no drive Z:)
+// les fichiers partagés dans le disque C (ya pas de disque Z)
 static char	g_pont_tmp[PATH_MAX];
 
 static int	file_exists(const char *f)
@@ -549,8 +564,8 @@ static int	file_exists(const char *f)
 	return stat(f, &st) == 0 && S_ISREG(st.st_mode);
 }
 
-// waiting on shared memory (macOS 14.4 and later); 0 where the system does not
-// have it
+// attendre direct sur la memoire partagée (macOS 14.4 ou plus), 0 si le systeme
+// sait pas faire
 static int	(*g_wait)(void *, uint64_t, size_t, uint32_t, uint32_t, uint64_t);
 static int	(*g_wake)(void *, size_t, uint32_t);
 
@@ -577,8 +592,8 @@ static void	sig_send(Inst *p, int s)
 	(void)n;
 }
 
-// one byte on the connection of signal s; 0 = the helper is gone (connection
-// closed)
+// un octet sur la connexion du signal s. 0 = le lecteur est plus la (connexion
+// fermée)
 static int	chan_wait(Inst *p, int s, int pump)
 {
 	(void)pump;
@@ -596,7 +611,7 @@ static int	chan_wait(Inst *p, int s, int pump)
 			{
 				vb_xchg(&p->dead, 1);
 				return 0;
-			}	// the helper is gone
+			}	// le lecteur est plus la
 		}
 		p->seen++;
 		return !vb_load(&p->dead);
@@ -613,7 +628,8 @@ static int	chan_wait(Inst *p, int s, int pump)
 	}
 }
 
-// the lock word in shared memory replaces the named mutex (contention is rare)
+// le verrou dans la memoire partagée remplace le mutex (on se marche rarement
+// dessus)
 static int	lock_main(Inst *p)
 {
 	for (int i = 0;; i++)
@@ -634,8 +650,8 @@ static void	unlock_main(Inst *p)
 	vb_xchg(&p->sh->main.lock, 0);
 }
 
-// CLAP hosts take gui.request_resize from any thread (clap.c), so the plugin's
-// sizeWindow goes straight on
+// les logiciels CLAP acceptent gui.request_resize de nimporte quel thread
+// (clap.c), donc on passe direct
 static intptr_t	size_window(Inst *p, AEffect *fx, VbFrame *f, int on_server)
 {
 	(void)on_server;
@@ -673,8 +689,8 @@ static int	helper_gone(Inst *p)
 	return p->pid <= 0;
 }
 
-// wine binary: VB_WINE, then (macOS: a host's PATH is short) the usual install
-// folders, then wine in PATH
+// ou est wine : VB_WINE, sinon les dossiers habituels (sur mac le PATH des
+// logiciels est court), sinon le PATH
 static const char	*find_wine(void)
 {
 	const char	*e = getenv("VB_WINE");
@@ -696,7 +712,7 @@ static const char	*find_wine(void)
 	return "wine";
 }
 
-// 32 or 64 from the machine field of a Windows DLL (0: not an x86 / x64 DLL)
+// 32 ou 64, lu dans le DLL windows (0 : c pas un DLL x86 / x64)
 static int	pe_bits(const char *f)
 {
 	unsigned char	h[64], m[6];
@@ -734,7 +750,7 @@ static const char	*shm_dir(char *buf, size_t n)
 	#else
 	(void)n;
 	(void)buf;
-	return "/dev/shm";	// Wine maps it like any folder (drive Z:)
+	return "/dev/shm";	// wine le voit comme un dossier normal (disque Z)
 	#endif
 }
 
@@ -834,8 +850,8 @@ static int	plat_start(Inst *p, const StartPaths *paths)
 		return 0;
 	}
 
-	// wine <helper> Z:\path\plugin.dll net:<port>:<token>:<shared file> <shell
-	// id> 0
+	// wine <lecteur> Z:\chemin\plugin.dll net:<port>:<token>:<fichier partagé>
+	// <shell id> 0
 	char	wdll[PATH_MAX + 4], arg2[PATH_MAX + 64], sid[24];
 	size_t	rl = strlen(root);
 	if (rl && !strncmp(dll, root, rl) && dll[rl] == '/')
@@ -889,7 +905,7 @@ static int	plat_start(Inst *p, const StartPaths *paths)
 		envp[k_++] = e_prefix;
 		snprintf(e_root, sizeof e_root, "VB_ROOT=%s", root);
 		envp[k_++] = e_root;
-		// see natif.m; dyld refuses to start without the file
+		// voir natif.m. si le fichier est pas la ca demarre meme pas
 		snprintf(t, sizeof t, "%s/pont-natif.dylib", pc.helpers);
 		if (file_exists(t))
 		{
@@ -899,7 +915,7 @@ static int	plat_start(Inst *p, const StartPaths *paths)
 	}
 	posix_spawn_file_actions_t	fa;
 	posix_spawn_file_actions_init(&fa);
-	// the plugin finds its files next to itself
+	// le plugin trouve ses fichiers a coté de lui
 	posix_spawn_file_actions_addchdir_np(&fa, cwd);
 	if (!getenv("VB_DEBUG"))
 	{
@@ -919,8 +935,8 @@ static int	plat_start(Inst *p, const StartPaths *paths)
 		return 0;
 	}
 
-	// the helper connects four times (M, V, A, X), each time with the token and
-	// the kind
+	// le lecteur se connecte 4 fois (M, V, A, X), a chaque fois avec le token
+	// et le type
 	for (int i = 0; i < 4; i++)
 	{
 		struct pollfd	pf = {ls, POLLIN, 0};
@@ -963,15 +979,15 @@ static int	plat_start(Inst *p, const StartPaths *paths)
 		p->fd[k - kinds] = got;
 	}
 	close(ls);
-	// the plugin may call the host while it loads (main channel, started by the
-	// helper): serve that from now on
+	// le plugin peut appeler le logiciel pendant quil charge (canal main,
+	// commencé par le lecteur) : on repond a partir de la
 	if (pthread_create(&p->srv_thread, 0, server_thread, p) == 0)
 		p->threads |= 1;
 	if (pthread_create(&p->aux_thread, 0, aux_thread, p) == 0)
 		p->threads |= 2;
 	struct pollfd	rp = {p->fd[0], POLLIN, 0};
 	for (int waited = 0;; waited += 200)
-	{	// "ready" (big sample sets: loading can take a while)
+	{	// "ready" (avec des gros packs de sons ca peut etre long)
 		if (poll(&rp, 1, 200) > 0)
 		{
 			char	b;
@@ -995,7 +1011,7 @@ static int	plat_start(Inst *p, const StartPaths *paths)
 		}
 	}
 	unlink(p->shm_path);
-	p->shm_path[0] = 0;	// both sides have it open
+	p->shm_path[0] = 0;	// c ouvert des deux cotés
 	p->seen = (uint32_t)vb_load(&p->sh->audio.owner);
 	p->direct = vb_load(&p->sh->info.direct) == 2;
 	return 1;
@@ -1023,7 +1039,7 @@ static void	plat_stop(Inst *p)
 	}
 	vb_xchg(&p->stopping, 1);
 	vb_xchg(&p->dead, 1);
-	// wakes the server threads
+	// reveille les threads serveurs
 	for (int i = 0; i < 4; i++)
 		if (p->fd[i] >= 0)
 			shutdown(p->fd[i], SHUT_RDWR);
@@ -1083,8 +1099,7 @@ static void	chunk_unmap(Chunk *c)
 }
 #endif
 
-// =============================================================================
-// calls (all systems)
+// ==== les appels (pareil partout)
 
 static void	sync_info(Inst *p)
 {
@@ -1102,8 +1117,8 @@ static void	sync_info(Inst *p)
 	fx->ioRatio = i->ioRatio;
 }
 
-// one call: push r on ch, signal `to`, wait on `in` for the reply and serve the
-// helper's nested calls meanwhile
+// un appel : met r sur ch, envoie le signal `to`, attend la reponse sur `in` et
+// repond aux appels du lecteur pendant ce temps
 static int	exchange(Inst *p, VbChan *ch, int to, int in, int pump, Req *r)
 {
 	if (p->dead)
@@ -1133,7 +1148,7 @@ static int	exchange(Inst *p, VbChan *ch, int to, int in, int pump, Req *r)
 		vb_barrier();
 		if (ch->msg == VB_MSG_REPLY && ch->depth == d + 1)
 			break;
-		// the plugin calls the host
+		// le plugin appelle le logiciel
 		if (ch->msg == VB_MSG_REQ && ch->depth > d + 1)
 		{
 			serve_master(p, &ch->f[ch->depth - 1], 0);
@@ -1156,7 +1171,7 @@ static int	call_main(Inst *p, Req *r)
 {
 	VbChan	*ch = &p->sh->main;
 	vb_tid	me = vb_self();
-	if (p->main_tid == me)	// nested in a call this thread takes part in
+	if (p->main_tid == me)	// imbriqué dans un appel de ce thread
 		return exchange(p, ch, S_MAIN_H,
 			ch->owner == VB_OWNER_HELPER ? S_MAIN_V : S_MAIN_S, 1, r);
 	if (!lock_main(p))
@@ -1172,14 +1187,15 @@ static int	call_main(Inst *p, Req *r)
 
 static int	call_audio(Inst *p, Req *r)
 {
-	vb_lock(&p->audio_cs);	// recursive: nested calls of the same thread pass
+	// le meme thread peut le reprendre pour les appels imbriqués
+	vb_lock(&p->audio_cs);
 	int	ok = exchange(p, &p->sh->audio, S_AUDIO_H, S_AUDIO_S, 0, r);
 	vb_unlock(&p->audio_cs);
 	return ok;
 }
 
-// calls made on the thread that runs process go to the helper's audio thread,
-// all others to its main thread
+// ce qui est appelé sur le thread du son va au thread du son du lecteur, tout
+// le reste a son thread principal
 static int	call(Inst *p, Req *r, int force_main)
 {
 	if (p->dead)
@@ -1189,13 +1205,12 @@ static int	call(Inst *p, Req *r, int force_main)
 	return call_main(p, r);
 }
 
-// -----------------------------------------------------------------------------
-// plugin -> host
+// ---- plugin -> logiciel
 
 static void	serve_master(Inst *p, VbFrame *f, int on_server)
 {
 	int			size, m = master_marshal(f->op, &size);
-	// plugins pass NULL while they are being created
+	// les plugins passent NULL pendant quils se creent
 	AEffect		*fx = p->loading ? 0 : &p->fx;
 	intptr_t	ret = 0, val = (intptr_t)f->value;
 	uint32_t	in_len = f->len;
@@ -1252,7 +1267,7 @@ static void	serve_master(Inst *p, VbFrame *f, int on_server)
 					break;
 				}
 				case audioMasterProcessEvents:
-				{	// MIDI sent by the plugin
+				{	// le MIDI envoyé par le plugin
 					uint32_t	n = 0;
 					if (in_len >= 4)
 						memcpy(&n, f->data, 4);
@@ -1308,7 +1323,7 @@ static void	serve_master(Inst *p, VbFrame *f, int on_server)
 					free(se);
 					break;
 				}
-				// the helper sends only calls with ptr = NULL
+				// le lecteur envoie que ceux avec ptr = NULL
 				case audioMasterVendorSpecific:
 					ret = p->master(fx, f->op, f->index, val, 0, f->opt);
 					break;
@@ -1318,13 +1333,13 @@ static void	serve_master(Inst *p, VbFrame *f, int on_server)
 			}
 			break;
 		default:
-			break;	// M_REFUSE (the helper does not send these)
+			break;	// M_REFUSE (le lecteur les envoie pas)
 	}
 	f->ret = ret;
 }
 
-// helper-started calls on the main channel (the plugin's GUI, timers ...:
-// server thread) and calls from other plugin threads (aux thread)
+// repond aux appels commencés par le lecteur sur le canal main (linterface, les
+// timers ...) et a ceux des autres threads du plugin (thread aux)
 static void	serve_loop(Inst *p, VbChan *ch, int in, int reply, int on_server)
 {
 	while (chan_wait(p, in, 0) && !p->stopping)
@@ -1343,8 +1358,7 @@ static void	serve_loop(Inst *p, VbChan *ch, int in, int reply, int on_server)
 	}
 }
 
-// -----------------------------------------------------------------------------
-// start / stop
+// ---- demarrer / arreter
 
 static int	start(Inst *p, const StartPaths *paths)
 {
@@ -1359,8 +1373,7 @@ static int	start(Inst *p, const StartPaths *paths)
 	return 1;
 }
 
-// -----------------------------------------------------------------------------
-// host -> plugin
+// ---- logiciel -> plugin
 
 static void	queue_events(Inst *p, const VstEvents *evs)
 {
@@ -1396,7 +1409,7 @@ static void	queue_events(Inst *p, const VstEvents *evs)
 			p->sysex_n += n;
 		}
 		else
-			continue;	// other event types are not passed on
+			continue;	// les autres types devenements on les passe pas
 		p->n_ev++;
 	}
 	vb_unlock(&p->ev_cs);
@@ -1430,7 +1443,7 @@ static void	process(Inst *p, void **in, void **out, int32_t frames, int mode)
 					memset(a->in[c], 0, n * es);
 			}
 			while (ei < p->n_ev)
-			{	// the events that fall into this piece
+			{	// les evenements qui tombent dans ce bout
 				const VbEvent	*e = &p->ev[ei];
 				if (pos + n < total && (uint32_t)e->delta >= pos + n)
 					break;
@@ -1455,9 +1468,8 @@ static void	process(Inst *p, void **in, void **out, int32_t frames, int mode)
 			r.op = mode;
 			r.value = n;
 #ifdef __APPLE__
-			// The local CLAP adapter returns one time snapshot per process
-			// block. Send it with the existing audio request to avoid a reverse
-			// RPC.
+			// notre CLAP donne une seule fois le temps par bloc. on lenvoie
+			// avec le son, ca evite un aller retour
 			if (p->master)
 			{
 				const VstTimeInfo	*ti = (const VstTimeInfo *)p->master(
@@ -1577,12 +1589,11 @@ static intptr_t	special(Inst *p, Req *r, void *ptr, intptr_t value)
 			if (!ptr)
 				return 0;
 			make_msgwnd(p);
-			// window handles have 32 significant bits in 32 and 64-bit
-			// processes
+			// un numero de fenetre tient sur 32 bits, en 32 comme en 64 bits
 			r->value = (int64_t)(uint32_t)(uintptr_t)ptr;
 			return call(p, r, 1) ? (intptr_t)r->ret : 0;
 #else
-			// Linux / macOS: vb_stub_edit_open (the window is the helper's own)
+			// linux / mac : vb_stub_edit_open (la fenetre est au lecteur)
 			return 0;
 #endif
 		case effGetChunk:
@@ -1603,7 +1614,7 @@ static intptr_t	special(Inst *p, Req *r, void *ptr, intptr_t value)
 			if (!call(p, r, 0) || r->ret <= 0)
 				return 0;
 			size_t	n = (size_t)r->ret;
-			// too big for a frame: through a mapping of its own
+			// trop gros pour un appel, ca passe par un fichier a part
 			if (r->out_len != n)
 			{
 				Chunk	c;
@@ -1655,7 +1666,7 @@ static intptr_t	special(Inst *p, Req *r, void *ptr, intptr_t value)
 			chunk_unmap(&c);
 			return ret;
 		}
-		// value = input arrangement, ptr = output arrangement
+		// value = les entrées, ptr = les sorties
 		case effSetSpeakerArrangement:
 		{
 			if (!value || !ptr)
@@ -1675,7 +1686,7 @@ static intptr_t	special(Inst *p, Req *r, void *ptr, intptr_t value)
 			free(buf);
 			return ret;
 		}
-		// value / ptr = where the plugin puts its pointers
+		// value / ptr = la ou le plugin met ses pointeurs
 		case effGetSpeakerArrangement:
 		{
 			uint8_t	*buf = (uint8_t *)malloc(VB_FRAME_DATA);
@@ -1687,7 +1698,7 @@ static intptr_t	special(Inst *p, Req *r, void *ptr, intptr_t value)
 			intptr_t	ret = call(p, r, 0) ? (intptr_t)r->ret : 0;
 			uint32_t	off = 0;
 			for (int k = 0; k < 2; k++)
-			{	// [size][arrangement] for input, then output; size 0 = NULL
+			{	// [taille][arrangement] pour lentrée puis la sortie, taille 0 = NULL
 				int32_t	n = 0;
 				if (off + 4 <= r->out_len)
 					memcpy(&n, buf + off, 4);
@@ -1715,7 +1726,7 @@ static intptr_t	special(Inst *p, Req *r, void *ptr, intptr_t value)
 			free(buf);
 			return ret;
 		}
-		// only without data (e.g. the mouse wheel 'stCA' / 'Whee')
+		// que sans donnees (genre la molette 'stCA' / 'Whee')
 		case effVendorSpecific:
 			if (ptr)
 				return 0;
@@ -1743,7 +1754,8 @@ static intptr_t VSTCALL	vst_dispatch(AEffect *fx, int32_t op, int32_t index,
 	switch (m)
 	{
 		case M_NONE:
-			// unknown opcode with data we cannot pass
+			// une commande quon connait pas avec des donnees, on peut pas la
+			// passer
 			if (ptr && op > effGetNumMidiOutputChannels)
 				return 0;
 			break;
@@ -1786,8 +1798,7 @@ static intptr_t VSTCALL	vst_dispatch(AEffect *fx, int32_t op, int32_t index,
 	return call(p, &r, editor) ? (intptr_t)r.ret : 0;
 }
 
-// -----------------------------------------------------------------------------
-// entry
+// ---- lentrée
 
 static AEffect	*create(AudioMasterCallback master, const StartPaths *paths)
 {
@@ -1892,7 +1903,7 @@ AEffect	*VSTPluginMain(AudioMasterCallback master)
 AEffect	*vb_main(AudioMasterCallback master)
 {
 	return VSTPluginMain(master);
-}	// exported as "main" (old hosts)
+}	// sappelle "main" dehors (pour les vieux logiciels)
 
 AEffect	*VSTCALL VST2BridgeCreateW(
 	AudioMasterCallback master, const wchar_t *plugin_path)
@@ -1911,9 +1922,9 @@ AEffect	*VSTCALL VST2BridgeCreateA(
 	return VST2BridgeCreateW(master, wide);
 }
 
-// the CLAP (clap.c) has this file linked in and creates the plugin through it:
-// dir = the CLAP's folder, stem = <plugin> of <plugin>.dll there
-// (<plugin>_x64.clap -> <plugin>.dll); the CLAP needs no bridge DLL next to it
+// le CLAP (clap.c) a ce fichier dedans et cree le plugin avec ca. dir = le
+// dossier du CLAP, stem = <plugin> de <plugin>.dll (<plugin>_x64.clap ->
+// <plugin>.dll). pas besoin du DLL du pont a coté
 AEffect	*vb_stub_main(AudioMasterCallback master, const wchar_t *dir,
 	const wchar_t *stem, const wchar_t *self_name)
 {
@@ -1928,10 +1939,10 @@ AEffect	*vb_stub_main(AudioMasterCallback master, const wchar_t *dir,
 int	VST2BridgeStub(void)
 {
 	return VB_VERSION;
-}	// marker for the patcher
+}	// une marque pour le patcher
 #else
-// the CLAP (clap.c) creates the plugin through these; dir = the CLAP's folder,
-// stem = <plugin> of <plugin>.dll there
+// le CLAP (clap.c) cree le plugin avec ca. dir = le dossier du CLAP, stem =
+// <plugin> de <plugin>.dll
 AEffect	*vb_stub_main(
 	AudioMasterCallback master, const char *dir, const char *stem)
 {
@@ -1939,9 +1950,9 @@ AEffect	*vb_stub_main(
 	return create(master, &paths);
 }
 
-// the editor is a window of the helper: VB_F_TOPLEVEL (Linux: the CLAP moves it
-// into the host's window, title "VST2Bridge <token>") or VB_F_FLOATING (macOS:
-// a window of its own)
+// linterface c une fenetre du lecteur : VB_F_TOPLEVEL (linux : le CLAP la met
+// dans celle du logiciel, titre "VST2Bridge <token>") ou VB_F_FLOATING (mac :
+// fenetre a part)
 intptr_t	vb_stub_edit_open(AEffect *fx, int mode)
 {
 	Inst	*p = (Inst *)fx;

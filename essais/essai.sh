@@ -1,6 +1,5 @@
 #!/bin/bash
-# Essai complet dans un dossier provisoire : Wine, environnement, plugin d'essai en 32 et 64 bits, son.
-# Ne touche ni au vrai environnement ni aux vrais plugins. Télécharge Wine (226 Mo).
+# teste tout : wine, lenvironnement, un faux plugin en 32 et 64 bits et le son. ca telecharge wine (226 Mo)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 T="$(mktemp -d)"; mkdir "$T/dll"

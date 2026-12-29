@@ -3,14 +3,13 @@ import Foundation
 public struct PluginWindows: Identifiable, Hashable {
 	public let dll: URL
 	public let bits: Int
-	public let nom: String  // unique : c'est aussi le nom du plugin Mac
+	public let nom: String  // unique, c aussi le nom du plugin sur mac
 	public var pontCree: Bool
 	public var id: URL { dll }
 }
 
 extension Environnement {
 	// cherche tous les VST2 dans le faux disque C
-	/// Les plugins VST2 présents sur le disque C:.
 	public func plugins() -> [PluginWindows] {
 		let ignores = ["windows", "pont"]
 		var trouves: [(URL, Int)] = []
@@ -36,7 +35,6 @@ extension Environnement {
 	}
 
 	// si ya le meme plugin en 32 et 64 bits faut deux noms sinon FL se melange
-	/// Deux plugins du même nom (32 et 64 bits, souvent) doivent donner deux plugins Mac différents.
 	static func nommer(_ l: [(URL, Int)]) -> [(URL, Int, String)] {
 		var pris = Set<String>()
 		let doubles = Dictionary(grouping: l) {
@@ -77,7 +75,7 @@ extension Environnement {
 		return r
 	}
 
-	/// Crée le plugin Mac (CLAP) qui fait tourner ce plugin Windows.
+	// fabrique le plugin mac (CLAP) qui fait tourner le plugin windows
 	@discardableResult
 	public func creerPont(_ p: PluginWindows) throws -> URL {
 		let cible = paquet(p.nom)
@@ -131,7 +129,6 @@ extension Environnement {
 	}
 
 	// ca enleve juste le plugin de FL, le vrai plugin windows bouge pas
-	/// Retire le plugin Mac ; le plugin Windows reste installé.
 	public func retirerPont(_ p: PluginWindows) throws {
 		guard reglages(p.nom) != nil else {
 			return
@@ -141,8 +138,8 @@ extension Environnement {
 }
 
 extension Environnement {
-	// pour voir si le plugin souvre sans lancer FL, bien pratique qd ca marche pas
-	/// Ouvre le VST2 dans un processus Windows indépendant. Ne crée aucun CLAP.
+	// pour voir si le plugin souvre sans lancer FL, bien pratique qd ca marche pas. ca cree aucun
+	// CLAP
 	public func tester(_ plugin: PluginWindows, controle: Bool = false) throws {
 		guard pret, [32, 64].contains(plugin.bits),
 			plugin.dll.resolvingSymlinksInPath().path.hasPrefix(

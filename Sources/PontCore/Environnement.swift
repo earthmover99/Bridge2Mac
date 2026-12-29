@@ -9,9 +9,10 @@ public struct Erreur: LocalizedError {
 	public var errorDescription: String? { message }
 }
 
-/// L'environnement Windows : Wine, le faux disque C:, et de quoi y lancer des programmes.
+// tout le coté windows : wine, le faux disque C et de quoi lancer des programmes dedans
 public final class Environnement {
-	// Wine pour Mac, compilé par Gcenx (github.com/Gcenx/macOS_Wine_builds). Empreinte vérifiée avant l'installation.
+	// le wine pour mac fait par Gcenx (github.com/Gcenx/macOS_Wine_builds), on verifie le fichier
+	// avant de linstaller
 	public static let versionWine = "11.23"
 	static let adresseWine = URL(
 		string:
@@ -56,10 +57,9 @@ public final class Environnement {
 			)
 	}
 
-	// MARK: Préparation
+	// MARK: preparer
 
 	// sans rosetta ya rien qui marche sur les mac M1 M2 M3 etc
-	/// Sur un Mac ARM, Wine a besoin de Rosetta.
 	public static var rosettaManque: Bool {
 		#if arch(arm64)
 			return
@@ -131,9 +131,10 @@ public final class Environnement {
 		return s.finalize().map { String(format: "%02x", $0) }.joined()
 	}
 
-	// comme ca un plugin windows va pas fouiller dans tes documents sans faire expres
-	/// Retire les raccourcis que Wine crée vers le Mac : le lecteur Z: (tout le disque) et Documents, Bureau, etc.
-	/// Ça évite les accès par erreur ; ce n'est pas une protection contre un programme malveillant.
+	// comme ca un plugin windows va pas fouiller dans tes documents sans faire expres.
+	// on enleve les raccourcis que wine met vers le mac : le disque Z (tout le mac), Documents,
+	// Bureau etc.
+	// attention ca protege pas dun vrai virus
 	func isoler() throws {
 		let lecteurs = prefixe.appendingPathComponent("dosdevices")
 		for nom in (try? fm.contentsOfDirectory(atPath: lecteurs.path)) ?? []
@@ -148,7 +149,7 @@ public final class Environnement {
 				guard (try? fm.destinationOfSymbolicLink(atPath: f.path)) != nil else {
 					continue
 				}
-				try fm.removeItem(at: f)  // le lien seulement, jamais le dossier du Mac
+				try fm.removeItem(at: f)  // juste le lien, jamais le vrai dossier du mac
 				try fm.createDirectory(at: f, withIntermediateDirectories: true)
 			}
 		}
@@ -166,7 +167,7 @@ public final class Environnement {
 		}
 	}
 
-	// MARK: Lancer des programmes
+	// MARK: lancer des programmes
 
 	@discardableResult
 	public func executerWine(_ arguments: [String], dossier: URL? = nil) throws -> (
@@ -175,8 +176,8 @@ public final class Environnement {
 		try Self.lancer(wine, arguments, dossier: dossier, environnement: variables)
 	}
 
-	/// Installe les composants Windows courants dans le préfixe privé de PontVST.
-	/// Winetricks et ses outils d'extraction sont fournis par Homebrew sur le Mac.
+	// met les trucs windows que certains plugins demandent (visual c++, polices). faut avoir
+	// winetricks avec homebrew
 	public func installerComposantsCompatibilite() throws {
 		guard pret else {
 			throw Erreur("Crée d'abord l'environnement Windows.")
@@ -206,8 +207,7 @@ public final class Environnement {
 		]
 		e["PATH"] = (chemins + (e["PATH"] ?? "").split(separator: ":").map(String.init))
 			.filter { !$0.isEmpty }.joined(separator: ":")
-		// Force Winetricks à utiliser le Wine et le wineserver embarqués par PontVST,
-		// plutôt qu'une autre installation de Wine éventuellement présente sur le Mac.
+		// on force winetricks a prendre notre wine a nous, pas un autre qui traine sur le mac
 		e["WINE"] = wine.path
 		e["WINESERVER"] = wineserver.path
 		e["WINEPREFIX"] = prefixe.path
@@ -246,7 +246,8 @@ public final class Environnement {
 		var e = ProcessInfo.processInfo.environment
 		e["WINEPREFIX"] = prefixe.path
 		e["WINEDEBUG"] = e["WINEDEBUG"] ?? "-all"
-		e["WINEDLLOVERRIDES"] = "winemenubuilder.exe=d"  // pas de raccourcis Windows semés dans le Mac
+		// pas de raccourcis windows partout sur le mac
+		e["WINEDLLOVERRIDES"] = "winemenubuilder.exe=d"
 		return e
 	}
 
@@ -263,7 +264,8 @@ public final class Environnement {
 		dossier: URL? = nil,
 		environnement: [String: String]? = nil
 	) throws -> (code: Int32, sortie: String) {
-		// la sortie va dans un fichier : un programme laissé en fond garderait un tuyau ouvert et bloquerait l'appli
+		// on ecrit la sortie dans un fichier, sinon un programme qui reste ouvert derriere bloque
+		// lappli
 		let f = FileManager.default.temporaryDirectory.appendingPathComponent(
 			"pont-" + UUID().uuidString
 		)
@@ -290,8 +292,7 @@ public final class Environnement {
 		)
 	}
 
-	// cest ici que ca trie : installeur, plugin tout seul ou dossier entier
-	/// Un .exe, un .msi, un .dll ou un dossier glissé dans l'appli.
+	// c ici que ca trie : installeur, plugin tout seul ou dossier entier
 	public func ajouter(_ source: URL) throws {
 		guard pret else {
 			throw Erreur("L'environnement Windows n'est pas encore prêt.")
@@ -406,7 +407,8 @@ public final class Environnement {
 			programme = copie.appendingPathComponent(String(relatif))
 		} else {
 			try fm.copyItem(at: source, to: programme)
-			// les gros installeurs ont leurs données à côté : Setup.exe, Setup-1.bin, Setup-2.bin…
+			// les gros installeurs ont leurs fichiers a coté : Setup.exe, Setup-1.bin,
+			// Setup-2.bin...
 			let debut = source.deletingPathExtension().lastPathComponent.lowercased()
 			let voisins =
 				(try? fm.contentsOfDirectory(
@@ -443,7 +445,7 @@ public final class Environnement {
 		journal("\(source.lastPathComponent) terminé.")
 	}
 
-	// les gros installeurs ont des fichiers a coté, sans eux ca plante
+	// dit si un fichier va avec linstalleur, sans eux ca plante
 	static func annexe(_ fichier: URL, debut: String) -> Bool {
 		let nom = fichier.lastPathComponent.lowercased()
 		if nom == "installer data" {
@@ -460,7 +462,7 @@ public final class Environnement {
 		"C:" + f.path.dropFirst(disqueC.path.count).replacingOccurrences(of: "/", with: "\\")
 	}
 
-	// MARK: Programmes installés (raccourcis du menu Démarrer)
+	// MARK: les programmes installés (le menu demarrer)
 
 	public struct Programme: Identifiable, Hashable {
 		public let url: URL
@@ -494,7 +496,7 @@ public final class Environnement {
 		}
 	}
 
-	// MARK: Sauvegarde
+	// MARK: les sauvegardes
 
 	// fais une sauvegarde avant de tester des trucs chelous stp
 	public func sauvegarder() throws -> URL {
@@ -504,7 +506,8 @@ public final class Environnement {
 		f.locale = Locale(identifier: "en_US_POSIX")
 		f.dateFormat = "yyyy-MM-dd HH-mm-ss"
 		let cible = sauvegardes.appendingPathComponent(f.string(from: Date()))
-		try fm.copyItem(at: prefixe, to: cible)  // sur un disque APFS, presque instantané et sans doubler la place
+		// direct et ca prend pas 2 fois la place (disque APFS)
+		try fm.copyItem(at: prefixe, to: cible)
 		return cible
 	}
 
@@ -517,7 +520,7 @@ public final class Environnement {
 		.sorted { $0.lastPathComponent > $1.lastPathComponent }
 	}
 
-	/// Remet une sauvegarde ; l'environnement actuel va à la Corbeille.
+	// remet une sauvegarde, ce que tavais avant va a la corbeille
 	public func restaurer(_ s: URL) throws {
 		try arreterWine()
 		let copie = racine.appendingPathComponent("Windows-restauration")
@@ -540,7 +543,7 @@ public final class Environnement {
 	}
 }
 
-/// Téléchargement avec progression, attendu par le fil appelant.
+// telecharge un fichier et dit ou ca en est
 final class Telechargement: NSObject, URLSessionDownloadDelegate {
 	private let progres: (Double) -> Void
 	private let fini = DispatchSemaphore(value: 0)

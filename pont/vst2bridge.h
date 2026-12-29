@@ -9,11 +9,11 @@ extern "C"
 {
 #endif
 
-	/* Windows DLL exports. Pass the original plugin DLL's absolute path.
-	 * A uses the Windows ANSI code page. W uses UTF-16. Paths are limited to
-	 * MAX_PATH, including the terminator. The helper lives beside this DLL.
-	 * Returns NULL on failure. Close a returned proxy with effClose and keep
-	 * the bridge DLL loaded until all of its proxies have been closed.
+	/* les fonctions du DLL windows. faut donner le chemin complet du plugin.
+	 * A c avec lencodage ANSI de windows, W c en UTF-16. le chemin fait
+	 * MAX_PATH max (avec le zero a la fin). le lecteur est a coté de ce DLL.
+	 * renvoie NULL si ca rate. on ferme avec effClose, et faut garder le DLL
+	 * chargé tant que tout est pas fermé.
 	 */
 	AEffect *VSTCALL VST2BridgeCreateA(
 		AudioMasterCallback master, const char *plugin_path);

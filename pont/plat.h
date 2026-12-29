@@ -1,6 +1,5 @@
-// plat.h - the few system primitives that stub.c and clap.c use on Windows and
-// on Linux / macOS (POSIX): locks, thread ids, atomics and the folder for the
-// log file.
+// plat.h : les bases du systeme pour stub.c et clap.c, sur windows et sur linux
+// / mac : verrous, threads, atomiques et le dossier du log
 #ifndef VB_PLAT_H
 #define VB_PLAT_H
 #include <stdint.h>
@@ -8,7 +7,7 @@
 #ifdef _WIN32
 	#define WIN32_LEAN_AND_MEAN
 	#include <windows.h>
-typedef CRITICAL_SECTION vb_mutex;	// recursive
+typedef CRITICAL_SECTION vb_mutex;	// le meme thread peut le reprendre
 
 static inline void	vb_mutex_init(vb_mutex *m)
 {
@@ -47,7 +46,7 @@ static inline vb_tid	vb_self(void)
 	#define VB_EXPORT __declspec(dllexport)
 #else
 	#include <pthread.h>
-typedef pthread_mutex_t vb_mutex;	// recursive, like a critical section
+typedef pthread_mutex_t vb_mutex;	// pareil, le meme thread peut le reprendre
 
 static inline void	vb_mutex_init(vb_mutex *m)
 {
@@ -73,7 +72,7 @@ static inline void	vb_unlock(vb_mutex *m)
 	pthread_mutex_unlock(m);
 }
 
-typedef uintptr_t vb_tid;	// 0 = no thread
+typedef uintptr_t vb_tid;	// 0 = pas de thread
 
 static inline vb_tid	vb_self(void)
 {

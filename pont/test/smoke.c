@@ -1,8 +1,9 @@
-// smoke.c - loads a Linux / macOS CLAP bridge without Wine (CI on macOS): the file loads, exports clap_entry and the
-// marker, init takes the path and the factory is there. The plugin itself is not started.
-//   smoke <file to load> [<path given to clap_entry.init>]
-// Like a macOS host: smoke <name>.clap/Contents/MacOS/<name> <name>.clap (the host loads the binary of the bundle and
-// passes the bundle's path to init).
+// smoke.c : charge le CLAP linux / mac sans wine, juste pour voir si le fichier
+// souvre, si clap_entry et la marque sont la, si init marche et si ya la
+// factory. le plugin se lance pas.
+//   smoke <fichier> [<chemin donné a clap_entry.init>]
+// comme un logiciel mac : smoke <nom>.clap/Contents/MacOS/<nom> <nom>.clap (il
+// charge le binaire et donne le chemin du bundle a init)
 #include <dlfcn.h>
 #include <stdio.h>
 #include <string.h>

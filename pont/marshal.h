@@ -1,25 +1,25 @@
-// marshal.h - how the data behind `ptr` (and for two opcodes `value`) of every
-// VST2 opcode crosses the process boundary. Used by both sides: stub.c
-// (dispatcher out, audioMaster in) and host.c (dispatcher in, audioMaster out).
+// marshal.h : comment les donnees de chaque commande VST2 (ptr, et value pour
+// deux dentre elles) passent dun processus a lautre. sert des deux cotés :
+// stub.c et host.c
 #ifndef VB_MARSHAL_H
 #define VB_MARSHAL_H
 #include "vst2.h"
 
 enum
 {
-	// no data; ptr is passed as NULL (the call is refused when the host gave a
-	// non-NULL ptr to an unknown opcode)
+	// pas de donnees, ptr passe en NULL (si FL donne un ptr sur une commande
+	// quon connait pas on refuse)
 	M_NONE,
-	M_STR_IN,	// ptr = zero-terminated string read by the callee (may be NULL)
-	M_STR_OUT,	// ptr = buffer the callee writes a string into
-	M_IN,		// ptr = fixed-size structure read by the callee
-	M_INOUT,	// ptr = fixed-size structure read and written by the callee
-	M_SPECIAL,	// handled by name in stub.c / host.c
-	M_LOCAL,	// answered by the bridge itself
-	M_REFUSE	// not supported across processes: returns 0
+	M_STR_IN,	// ptr = du texte que lautre lit (peut etre NULL)
+	M_STR_OUT,	// ptr = la ou lautre ecrit du texte
+	M_IN,		// ptr = une structure que lautre lit
+	M_INOUT,	// ptr = une structure que lautre lit et modifie
+	M_SPECIAL,	// géré a part dans stub.c / host.c
+	M_LOCAL,	// le pont repond tout seul
+	M_REFUSE	// ca passe pas entre deux processus, on renvoie 0
 };
 
-// largest string copied back (VST limits are 8 ... 256)
+// le plus long texte quon recopie (VST dit entre 8 et 256)
 #define VB_STR_MAX 1024
 
 static int	disp_marshal(int op, int *size)
@@ -73,7 +73,7 @@ static int	disp_marshal(int op, int *size)
 		case effGetSpeakerArrangement:
 		case effVendorSpecific:
 			return M_SPECIAL;
-		case effEditIdle:	// the helper gives the editor its idle time itself
+		case effEditIdle:	// le lecteur soccupe deja de linterface tout seul
 			return M_LOCAL;
 		case effEditDraw:
 		case effEditMouse:
@@ -128,8 +128,7 @@ static int	master_marshal(int op, int *size)
 	}
 }
 
-// size of a VstSpeakerArrangement as it is stored (speakers[] has at least 8
-// entries)
+// la taille dun VstSpeakerArrangement (speakers[] a au moins 8 cases)
 static int	speaker_arr_size(const void *a)
 {
 	int32_t	n = ((const int32_t *)a)[1];

@@ -1,6 +1,6 @@
 #include <xmmintrin.h>
-// Standalone VST2 audition host. One process per session, no microphone or file
-// input.
+// le lecteur pour tester un VST2 tout seul. un processus par test, pas de micro
+// ni de fichier en entree
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <mmsystem.h>
@@ -154,7 +154,6 @@ static void	pump(void)
 	}
 }
 
-// Render only when a buffer is available. UI stalls must not delay audio.
 // le son tourne tout seul de son coté, comme ca si la fenetre rame le son
 // craque pas
 static DWORD WINAPI	renderThread(LPVOID unused)
@@ -344,8 +343,8 @@ int	wmain(int argc, wchar_t **argv)
 	{
 		InterlockedExchange(&stopRequested, 1);
 		SetEvent(wakeAudio);
-		// Keep servicing synchronous window messages while the audio thread
-		// exits.
+		// continue de repondre aux fenetres pendant que le thread audio se
+		// ferme
 		while (MsgWaitForMultipleObjects(1, &worker, FALSE, 3000,
 			QS_SENDMESSAGE) == WAIT_OBJECT_0 + 1)
 			PeekMessageW(&msg, NULL, 0, 0, PM_NOREMOVE);

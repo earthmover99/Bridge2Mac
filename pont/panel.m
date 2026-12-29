@@ -1,11 +1,10 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 #include "protocol.h"
-// The editor in the host's view (protocol.h, VbView): shows the picture of the
-// helper's window, tells the helper where the view is and when the mouse is
-// over it. If no picture comes, a button opens the editor in a window of its
-// own. Use only system types: every CLAP bundle loads its own copy of this
-// module, and classes of the same name would clash.
+// linterface du plugin dans FL (VbView dans protocol.h) : montre limage de la
+// fenetre, dit au lecteur ou elle est et qd la souris est dessus.
+// faut utiliser que des classes du systeme : chaque CLAP charge sa copie de ce
+// fichier et deux classes du meme nom ca se marche dessus
 @interface CALayerHost : CALayer
 @property uint32_t contextId;
 @end
@@ -18,8 +17,8 @@ static int	mouse_over(NSView *view, VbView *v)
 	NSPoint	m = NSEvent.mouseLocation, p = [win convertPointFromScreen:m];
 	if (!NSPointInRect([view convertPoint:p fromView:nil], view.bounds))
 		return 0;
-	// what is in front there: our window, with nothing but the plugin's
-	// invisible one before it
+	// ya quoi devant a cet endroit : faut que ce soit notre fenetre, avec juste
+	// celle du plugin (invisible) avant
 	NSInteger	top = [NSWindow windowNumberAtPoint:m
 		belowWindowWithWindowNumber:0];
 	if (top == v->window && top)
@@ -51,7 +50,7 @@ void	*pont_panel(void *parent, void *instance, VbView *v, int w, int h,
 	view.wantsLayer = YES;
 	view.layer.masksToBounds = YES;
 	[host addSubview:view];
-	// the button's target: never scheduled, only a click fires it
+	// la cible du bouton. ce timer tourne jamais, ya que le clic qui le lance
 	NSTimer	*action = [NSTimer timerWithTimeInterval:3600
 		repeats:YES
 		block:^(NSTimer *a) {
@@ -81,7 +80,7 @@ void	*pont_panel(void *parent, void *instance, VbView *v, int w, int h,
 			}
 		}
 		if (!c && !button && ++ticks > 240)
-		{	// 4 s without a picture
+		{	// 4 s sans image
 			button = 1;
 			NSButton	*b = [NSButton
 				buttonWithTitle:@"Ouvrir l’interface du VST"
@@ -102,7 +101,7 @@ void	*pont_panel(void *parent, void *instance, VbView *v, int w, int h,
 		v->y = (int32_t)lround(
 			NSMaxY(NSScreen.screens.firstObject.frame) -
 			NSMaxY(r));
-		// a drag stays with whoever has it
+		// si tes en train de glisser un truc on change rien
 		if (!NSEvent.pressedMouseButtons)
 			v->mouse = mouse_over(view, v);
 		(void)timer;
