@@ -114,13 +114,14 @@ final class Modele: ObservableObject {
 
 	// ca bloque pas lappli, le programme peut rester ouvert longtemps
 	func ouvrir(_ p: Environnement.Programme) {
-		DispatchQueue.global().async {
+		file.async {
+			var souci: String?
 			do {
 				try self.env.ouvrir(p)
 			} catch {
-				DispatchQueue.main.async { self.erreur = error.localizedDescription }
+				souci = error.localizedDescription
 			}
-			self.relire()
+			self.lire { self.erreur = souci }
 		}
 	}
 }

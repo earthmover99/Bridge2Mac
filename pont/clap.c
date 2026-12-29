@@ -137,6 +137,7 @@ typedef struct Inst
 	const clap_host_audio_ports_t	*hports;
 	AEffect							*fx;
 	float							*defaults;
+	int								default_count;
 	int								midi_in, midi_out, synth, active, processing, gui_made, gui_open, gui_w,
 		gui_h;
 	// les canaux VST2 et les ports CLAP (par paires de canaux) que le logiciel
@@ -151,11 +152,12 @@ typedef struct Inst
 	float							*bufs;
 	VstTimeInfo						ti;
 	// le thread qui fait le son / celui qui change un reglage
-	volatile vb_tid					proc_tid, set_tid;
+	volatile vb_tid					proc_tid;
 	const clap_output_events_t		*cur_out;
 	uint32_t						cur_frames, sysex_used;
 	uint8_t							sysex_out[VBC_SYSEX_OUT];
 	vb_mutex						qlock;
+	vb_mutex						xlock;
 	QEv								q[VBC_QUEUE];
 	int								qn;
 	volatile int32_t				want_reset, want_rescan, io_changed;
@@ -173,6 +175,8 @@ typedef struct Inst
 
 // le plugin qui est en train de se creer sur ce thread
 static __thread Inst	*t_creating;
+// vrai pendant un appel qui peut renvoyer l'automatisation au plugin
+static __thread int		t_setting;
 
 // ---- les petites fonctions utiles
 
@@ -226,11 +230,11 @@ static void	set_param(Inst *p, int32_t i, float v)
 {
 	if (!p->fx || i < 0 || i >= p->fx->numParams)
 		return;
-	vb_tid	me = vb_self(), was = p->set_tid;
 	// le plugin va nous redire ce changement, on le renvoie pas au logiciel
-	p->set_tid = me;
+	int	was = t_setting;
+	t_setting++;
 	p->fx->setParameter(p->fx, i, v);
-	p->set_tid = was;
+	t_setting = was;
 }
 
 static int	can_do(Inst *p, const char *what)
@@ -413,7 +417,7 @@ static intptr_t VSTCALL	master(
 		case audioMasterBeginEdit:
 		case audioMasterEndEdit:
 			// c notre propre changement qui revient
-			if (!p || !p->fx || p->set_tid == me)
+			if (!p || !p->fx || t_setting)
 				return 1;
 			if (idx < 0 || idx >= p->fx->numParams)
 				return 0;
@@ -472,6 +476,7 @@ static Inst	*inst_alloc(void)
 	if (!p)
 		return 0;
 	vb_mutex_init(&p->qlock);
+	vb_mutex_init(&p->xlock);
 #ifndef _WIN32
 	p->timer = CLAP_INVALID_ID;
 #endif
@@ -529,8 +534,11 @@ static int	inst_load(Inst *p)
 	{
 		p->defaults = (float *)calloc((size_t)fx->numParams, sizeof(float));
 		if (p->defaults)
+		{
+			p->default_count = fx->numParams;
 			for (int i = 0; i < fx->numParams; i++)
 				p->defaults[i] = fx->getParameter(fx, i);
+		}
 	}
 	p->nin = fx->numInputs;
 	p->nout = fx->numOutputs;
@@ -557,6 +565,7 @@ static void	inst_free(Inst *p)
 	free(p->vout);
 	free(p->bufs);
 	vb_mutex_free(&p->qlock);
+	vb_mutex_free(&p->xlock);
 	free(p);
 }
 
@@ -817,8 +826,9 @@ static void	param_events(Inst *p, const clap_input_events_t *in)
 	for (uint32_t i = 0; i < n; i++)
 	{
 		const clap_event_header_t	*h = in->get(in, i);
-		if (h->space_id == CLAP_CORE_EVENT_SPACE_ID &&
-			h->type == CLAP_EVENT_PARAM_VALUE)
+		if (!h || h->space_id != CLAP_CORE_EVENT_SPACE_ID)
+			continue;
+		if (h->type == CLAP_EVENT_PARAM_VALUE)
 		{
 			const clap_event_param_value_t	*v =
 				(const clap_event_param_value_t *)h;
@@ -827,7 +837,7 @@ static void	param_events(Inst *p, const clap_input_events_t *in)
 	}
 }
 
-static clap_process_status	pl_process(
+static clap_process_status	pl_process_locked(
 	const clap_plugin_t *c, const clap_process_t *pr)
 {
 	Inst		*p = INST(c);
@@ -858,6 +868,7 @@ static clap_process_status	pl_process(
 	if (vb_xchg(&p->want_reset, 0))
 		for (int ch = 0; ch < 16; ch++)
 		{
+			add_midi(mev, &list, 0, 0xB0 | ch, 120, 0);
 			add_midi(mev, &list, 0, 0xB0 | ch, 123, 0);
 			add_midi(mev, &list, 0, 0xB0 | ch, 121, 0);
 		}
@@ -865,7 +876,7 @@ static clap_process_status	pl_process(
 	for (uint32_t i = 0; i < ne; i++)
 	{
 		const clap_event_header_t	*h = pr->in_events->get(pr->in_events, i);
-		if (h->space_id != CLAP_CORE_EVENT_SPACE_ID)
+		if (!h || h->space_id != CLAP_CORE_EVENT_SPACE_ID)
 			continue;
 		uint32_t	t = h->time < frames ? h->time : frames - 1;
 		switch (h->type)
@@ -970,6 +981,16 @@ static clap_process_status	pl_process(
 	return CLAP_PROCESS_CONTINUE;
 }
 
+static clap_process_status	pl_process(
+	const clap_plugin_t *c, const clap_process_t *pr)
+{
+	Inst *p = INST(c);
+	vb_lock(&p->xlock);
+	clap_process_status	status = pl_process_locked(c, pr);
+	vb_unlock(&p->xlock);
+	return status;
+}
+
 static void	pl_on_main(const clap_plugin_t *c)
 {
 	Inst	*p = INST(c);
@@ -986,7 +1007,9 @@ static void	pl_on_main(const clap_plugin_t *c)
 		return;
 	if (vb_xchg(&p->want_rescan, 0) && p->hparams && p->hparams->rescan)
 		p->hparams->rescan(
-			p->host, CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_TEXT);
+			p->host,
+			CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_TEXT |
+				CLAP_PARAM_RESCAN_INFO);
 	if (vb_xchg(&p->io_changed, 0))
 	{
 		int			pin = (p->fx->numInputs + 1) / 2,
@@ -995,7 +1018,7 @@ static void	pl_on_main(const clap_plugin_t *c)
 			: 0;
 		if (p->active)
 		{
-			if (lat != p->latency || pin > p->ports_in || pout > p->ports_out)
+			if (lat != p->latency || pin != p->ports_in || pout != p->ports_out)
 				p->host->request_restart(p->host);
 		}
 		else if ((pin != p->ports_in || pout != p->ports_out) && p->hports &&
@@ -1102,7 +1125,8 @@ static bool	pa_info(const clap_plugin_t *c, uint32_t i, clap_param_info_t *info)
 	snprintf(info->name, sizeof info->name, "%s", s);
 	info->min_value = 0;
 	info->max_value = 1;
-	info->default_value = p->defaults ? p->defaults[i] : 0;
+	info->default_value =
+		p->defaults && i < (uint32_t)p->default_count ? p->defaults[i] : 0;
 	if (info->default_value < 0 || info->default_value > 1)
 		info->default_value = 0;
 	return true;
@@ -1198,7 +1222,7 @@ static int	read_all(const clap_istream_t *s, void *d, uint64_t n)
 	return 1;
 }
 
-static bool	st_save(const clap_plugin_t *c, const clap_ostream_t *s)
+static bool	st_save_locked(const clap_plugin_t *c, const clap_ostream_t *s)
 {
 	Inst	*p = INST(c);
 	if (!p->fx)
@@ -1228,12 +1252,12 @@ static bool	st_save(const clap_plugin_t *c, const clap_ostream_t *s)
 	return true;
 }
 
-static bool	st_load(const clap_plugin_t *c, const clap_istream_t *s)
+static bool	st_load_locked(const clap_plugin_t *c, const clap_istream_t *s)
 {
 	Inst		*p = INST(c);
 	uint32_t	hdr[5];
 	if (!p->fx || !read_all(s, hdr, sizeof hdr) || hdr[0] != VBC_MAGIC ||
-		hdr[1] != 1 || hdr[4] > (1u << 30))
+		hdr[1] != 1 || hdr[2] > 1 || hdr[4] > (1u << 30))
 		return false;
 	uint8_t	*data = (uint8_t *)malloc(hdr[4] + 1);
 	if (!data)
@@ -1243,19 +1267,17 @@ static bool	st_load(const clap_plugin_t *c, const clap_istream_t *s)
 		free(data);
 		return false;
 	}
-	vb_tid	was = p->set_tid;
-	p->set_tid = vb_self();	// ce qui change en chargeant on le renvoie pas
+	int	was = t_setting;
+	t_setting++;	// ce qui change en chargeant on le renvoie pas
 	if (hdr[2] == 1)
 	{
 		disp(p, effBeginSetProgram, 0, 0, 0, 0);
 		disp(p, effSetChunk, 0, (intptr_t)hdr[4], data, 0);
 		disp(p, effEndSetProgram, 0, 0, 0, 0);
-		if (p->fx->numPrograms > 1 && (int32_t)hdr[3] < p->fx->numPrograms)
-			disp(p, effSetProgram, 0, (intptr_t)hdr[3], 0, 0);
 	}
 	else
 	{
-		if (p->fx->numPrograms > 1 && (int32_t)hdr[3] < p->fx->numPrograms)
+		if (p->fx->numPrograms > 1 && hdr[3] < (uint32_t)p->fx->numPrograms)
 			disp(p, effSetProgram, 0, (intptr_t)hdr[3], 0, 0);
 		uint32_t	np = hdr[4] / 4;
 		for (uint32_t i = 0; i < np && i < pa_count(c); i++)
@@ -1265,12 +1287,32 @@ static bool	st_load(const clap_plugin_t *c, const clap_istream_t *s)
 			set_param(p, (int32_t)i, v);
 		}
 	}
-	p->set_tid = was;
+	t_setting = was;
 	free(data);
 	if (p->hparams && p->hparams->rescan)
 		p->hparams->rescan(
-			p->host, CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_TEXT);
+			p->host,
+			CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_TEXT |
+				CLAP_PARAM_RESCAN_INFO);
 	return true;
+}
+
+static bool	st_save(const clap_plugin_t *c, const clap_ostream_t *s)
+{
+	Inst *p = INST(c);
+	vb_lock(&p->xlock);
+	bool	ok = st_save_locked(c, s);
+	vb_unlock(&p->xlock);
+	return ok;
+}
+
+static bool	st_load(const clap_plugin_t *c, const clap_istream_t *s)
+{
+	Inst *p = INST(c);
+	vb_lock(&p->xlock);
+	bool	ok = st_load_locked(c, s);
+	vb_unlock(&p->xlock);
+	return ok;
 }
 
 static const clap_plugin_state_t	ext_state = {st_save, st_load};

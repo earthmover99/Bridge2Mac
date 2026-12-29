@@ -14,6 +14,10 @@ public final class Environnement {
 	// le wine pour mac fait par Gcenx (github.com/Gcenx/macOS_Wine_builds), on verifie le fichier
 	// avant de linstaller
 	public static let versionWine = "11.23"
+	static let nomsAides = [
+		"bridge2mac-host32.exe", "bridge2mac-host64.exe", "pont-natif.dylib",
+		"SYNSOEMU.DLL",
+	]
 	static let adresseWine = URL(
 		string:
 			"https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.23/wine-devel-11.23-macos-x64.tar.xz"
@@ -51,6 +55,7 @@ public final class Environnement {
 	var synsoemu: URL {
 		disqueC.appendingPathComponent("windows/syswow64/SYNSOEMU.DLL")
 	}
+	var marqueurAides: URL { dossierPont.appendingPathComponent("aides.sha256") }
 	public var sauvegardes: URL { racine.appendingPathComponent("Sauvegardes") }
 
 	public var pret: Bool {
@@ -76,13 +81,19 @@ public final class Environnement {
 	}
 
 	public func initialiserSiNecessaire() throws {
-		if pret { return }
+		if pret {
+			try synchroniserAides()
+			rafraichirPonts()
+			return
+		}
 		try fm.createDirectory(at: racine, withIntermediateDirectories: true)
 		let verrou = open(racine.appendingPathComponent("initialisation.lock").path, O_CREAT | O_RDWR, 0o600)
 		guard verrou >= 0 else { throw Erreur("Dossier de configuration inaccessible.") }
 		defer { close(verrou) }
 		guard flock(verrou, LOCK_EX) == 0 else { throw Erreur("Initialisation indisponible.") }
 		if !pret { try preparer() }
+		try synchroniserAides()
+		rafraichirPonts()
 	}
 
 	public func preparer(progres: @escaping (Double) -> Void = { _ in }) throws {
@@ -193,6 +204,30 @@ public final class Environnement {
 			at: ressources.appendingPathComponent("SYNSOEMU.DLL"),
 			to: synsoemu
 		)
+		if let empreinte = empreinteAides {
+			try empreinte.write(to: marqueurAides, atomically: true, encoding: .utf8)
+		}
+	}
+
+	var empreinteAides: String? {
+		var h = SHA256()
+		for nom in Self.nomsAides {
+			guard let e = try? Self.empreinte(ressources.appendingPathComponent(nom))
+			else {
+				return nil
+			}
+			h.update(data: Data(e.utf8))
+			h.update(data: Data([0]))
+		}
+		return h.finalize().map { String(format: "%02x", $0) }.joined()
+	}
+
+	func synchroniserAides() throws {
+		guard let attendu = empreinteAides else { return }
+		let actuel = (try? String(contentsOf: marqueurAides, encoding: .utf8))?
+			.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard actuel != attendu else { return }
+		try copierAides()
 	}
 
 	// MARK: lancer des programmes
@@ -575,6 +610,7 @@ public final class Environnement {
 		}
 		try fm.moveItem(at: copie, to: prefixe)
 		try copierAides()
+		rafraichirPonts()
 	}
 
 	// on repart de zero, lancien va a la corbeille donc c rattrapable
@@ -584,6 +620,7 @@ public final class Environnement {
 			try fm.trashItem(at: prefixe, resultingItemURL: nil)
 		}
 		try preparer()
+		rafraichirPonts()
 	}
 }
 

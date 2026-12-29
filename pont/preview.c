@@ -68,6 +68,8 @@ static intptr_t VSTCALL	host(
 			return 1;
 		case audioMasterGetVendorVersion:
 			return 1;
+		case audioMasterWantMidi:
+			return 1;
 		case audioMasterSizeWindow:
 			if (win)
 				PostMessageW(win, WM_APP + 1, i, v);

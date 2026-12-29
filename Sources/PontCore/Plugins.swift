@@ -125,6 +125,12 @@ extension Environnement {
 		try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(
 			to: c.appendingPathComponent("Info.plist")
 		)
+		let empreinte = try Self.empreinte(ressources.appendingPathComponent("bridge2mac-macos"))
+		try empreinte.write(
+			to: c.appendingPathComponent("Resources/bridge2mac.sha256"),
+			atomically: true,
+			encoding: .utf8
+		)
 		let r = try Self.lancer(
 			URL(fileURLWithPath: "/usr/bin/codesign"),
 			["--force", "--sign", "-", cible.path]
@@ -141,6 +147,96 @@ extension Environnement {
 			return
 		}
 		try fm.removeItem(at: paquet(p.nom))
+	}
+
+	// les ponts deja crees gardent leur copie du binaire Mac : on la remplace
+	// quand l'application fournit une version plus recente
+	func rafraichirPonts() {
+		let source = ressources.appendingPathComponent("bridge2mac-macos")
+		guard let attendu = try? Self.empreinte(source) else {
+			return
+		}
+		let paquets =
+			(try? fm.contentsOfDirectory(
+				at: dossierPlugins,
+				includingPropertiesForKeys: nil
+			)) ?? []
+		for bundle in paquets where bundle.pathExtension.lowercased() == "clap" {
+			let nom = bundle.deletingPathExtension().lastPathComponent
+			let exe = bundle.appendingPathComponent("Contents/MacOS/" + nom)
+			let marqueur = bundle.appendingPathComponent("Contents/Resources/bridge2mac.sha256")
+			guard let conf = reglages(nom) else {
+				continue
+			}
+			if let dll = conf["dll"], !fm.fileExists(atPath: dll) {
+				try? fm.removeItem(at: bundle)
+				journal("Pont \(nom) retiré (plugin introuvable).")
+				continue
+			}
+			guard fm.fileExists(atPath: exe.path) else {
+				continue
+			}
+			let actuel = (try? String(contentsOf: marqueur, encoding: .utf8))?
+				.trimmingCharacters(in: .whitespacesAndNewlines)
+			if actuel == attendu {
+				continue
+			}
+			let ancienMarqueur = try? String(contentsOf: marqueur, encoding: .utf8)
+			let tmp = exe.deletingLastPathComponent().appendingPathComponent(
+				".bridge2mac-nouveau"
+			)
+			let backup = fm.temporaryDirectory.appendingPathComponent(
+				"bridge2mac-" + UUID().uuidString
+			)
+			let old = backup.appendingPathComponent("ancien")
+			do {
+				try? fm.removeItem(at: tmp)
+				try fm.createDirectory(at: backup, withIntermediateDirectories: true)
+				try fm.copyItem(at: source, to: tmp)
+				try fm.setAttributes(
+					[.posixPermissions: 0o755], ofItemAtPath: tmp.path
+				)
+				try fm.moveItem(at: exe, to: old)
+				try fm.moveItem(at: tmp, to: exe)
+				try attendu.write(to: marqueur, atomically: true, encoding: .utf8)
+				let r = try Self.lancer(
+					URL(fileURLWithPath: "/usr/bin/codesign"),
+					["--force", "--sign", "-", bundle.path]
+				)
+				if r.code == 0 {
+					try? fm.removeItem(at: old)
+					journal("Pont \(nom) mis à jour.")
+				} else {
+					try? fm.removeItem(at: exe)
+					try fm.moveItem(at: old, to: exe)
+					if let ancienMarqueur {
+						try? ancienMarqueur.write(to: marqueur, atomically: true, encoding: .utf8)
+					} else {
+						try? fm.removeItem(at: marqueur)
+					}
+					journal(
+						"Signature de \(nom) impossible : \(r.sortie.suffix(200))"
+					)
+				}
+				try? fm.removeItem(at: backup)
+			} catch {
+				try? fm.removeItem(at: tmp)
+				if fm.fileExists(atPath: old.path)
+					&& !fm.fileExists(atPath: exe.path)
+				{
+					try? fm.moveItem(at: old, to: exe)
+				}
+				if let ancienMarqueur {
+					try? ancienMarqueur.write(to: marqueur, atomically: true, encoding: .utf8)
+				} else {
+					try? fm.removeItem(at: marqueur)
+				}
+				journal(
+					"Mise à jour de \(nom) impossible : \(error.localizedDescription)"
+				)
+				try? fm.removeItem(at: backup)
+			}
+		}
 	}
 }
 

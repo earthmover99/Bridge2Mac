@@ -701,9 +701,14 @@ static void	do_process(VbFrame *f)
 
 	int	nin = fx->numInputs < 256 ? fx->numInputs : 256,
 		nout = fx->numOutputs < 256 ? fx->numOutputs : 256;
+	int	anin = a->nin;
+	if (anin < 0)
+		anin = 0;
+	if (anin > VB_MAXCH)
+		anin = VB_MAXCH;
 	memset(zero, 0, n * es);
 	for (int c = 0; c < nin; c++)
-		ins[c] = c < a->nin ? (void *)a->in[c] : (void *)zero;
+		ins[c] = c < anin ? (void *)a->in[c] : (void *)zero;
 	for (int c = 0; c < nout; c++)
 	{
 		outs[c] = c < VB_MAXCH ? (void *)a->out[c] : (void *)sink;

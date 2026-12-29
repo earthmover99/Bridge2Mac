@@ -34,6 +34,21 @@ static int	mouse_over(NSView *view, VbView *v)
 	return hit && ([hit isDescendantOf:view] || [view isDescendantOf:hit]);
 }
 
+static void	fit_host_layers(NSView *view)
+{
+	static Class	hostClass;
+	if (!hostClass)
+		hostClass = NSClassFromString(@"CALayerHost");
+	if (!hostClass || !view.layer)
+		return;
+	for (CALayer *l in view.layer.sublayers)
+		if ([l isKindOfClass:hostClass])
+		{
+			l.bounds = view.layer.bounds;
+			l.position = CGPointZero;
+		}
+}
+
 // affiche le plugin dans FL. si ca marche pas au bout de 4 secondes ya un
 // bouton pour louvrir a part
 void	*pont_panel(void *parent, void *instance, VbView *v, int w, int h,
@@ -91,6 +106,7 @@ void	*pont_panel(void *parent, void *instance, VbView *v, int w, int h,
 			b.frame = NSMakeRect(12, 13, 256, 34);
 			[view addSubview:b];
 		}
+		fit_host_layers(view);
 		if (!view.window)
 		{
 			v->mouse = 0;
@@ -125,6 +141,7 @@ void	pont_resize_panel(void *handle, int w, int h)
 		f.origin.y += f.size.height - h;
 	f.size = NSMakeSize(w, h);
 	view.frame = f;
+	fit_host_layers(view);
 }
 
 void	pont_remove_panel(void *handle)

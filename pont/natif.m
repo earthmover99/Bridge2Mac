@@ -221,7 +221,11 @@ static void	view_stop(void)
 	[follow invalidate];
 	follow = nil;
 	if (view)
+	{
 		view->context = 0;
+		view->window = 0;
+		view->mouse = 0;
+	}
 	context.layer = nil;
 	[context release];
 	context = nil;
