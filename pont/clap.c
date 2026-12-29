@@ -1605,7 +1605,17 @@ static void	reopen(void *data)
 		p->gui_open = 0;
 	}
 	p->alone = 1;
-	gui_show(&p->plugin);
+	p->embedded = 0;
+	if (!gui_show(&p->plugin))
+	{
+		log_to_file("could not reopen the editor in a separate window");
+		return;
+	}
+	if (p->panel)
+	{
+		pont_remove_panel(p->panel);
+		p->panel = NULL;
+	}
 }
 		#endif
 static void	gui_release(Inst *p)

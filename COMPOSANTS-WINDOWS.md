@@ -4,7 +4,7 @@ Le paquet copie Bridge2Mac dans Applications. Il contient Wine 11.23, Winetricks
 
 Le script vérifie Rosetta sur Apple Silicon, installe [Homebrew](https://brew.sh/) si nécessaire, puis demande à Homebrew les outils manquants parmi Winetricks, cabextract, innoextract et sevenzip. Une connexion Internet et un système compatible avec Homebrew sont nécessaires. La configuration complète peut nécessiter plusieurs Go, notamment pour les outils de développement Apple.
 
-Bridge2Mac vérifie l’empreinte de l’archive Wine intégrée et initialise son propre préfixe dans `~/Library/Application Support/PontVST/Windows`. Winetricks installe Visual C++ 6 SP6, Visual C++ 2015–2022 et les polices Microsoft de base dans ce préfixe. Certains plugins nécessitent des composants supplémentaires fournis par leur éditeur. La fin de l’installation du paquet ne garantit pas la fin de cette étape. Attends le message de réussite dans Terminal.
+Bridge2Mac vérifie l’empreinte de l’archive Wine intégrée et initialise son propre préfixe dans `~/Library/Application Support/PontVST/Windows`. Wine installe Wine Mono pour les programmes .NET, et Winetricks installe Visual C++ 6 SP6, Visual C++ 2015–2022 et les polices Microsoft de base dans ce préfixe. Certains plugins nécessitent des composants supplémentaires fournis par leur éditeur. La fin de l’installation du paquet ne garantit pas la fin de cette étape. Attends le message de réussite dans Terminal.
 
 ## Choisir une méthode d’import
 

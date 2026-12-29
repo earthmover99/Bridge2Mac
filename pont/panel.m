@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
+#include <dispatch/dispatch.h>
 #include "protocol.h"
 // linterface du plugin dans FL (VbView dans protocol.h) : montre limage de la
 // fenetre, dit au lecteur ou elle est et qd la souris est dessus.
@@ -12,7 +13,8 @@
 static int	mouse_over(NSView *view, VbView *v)
 {
 	NSWindow	*win = view.window;
-	if (!win || !win.visible || !NSApp.active || view.hiddenOrHasHiddenAncestor)
+	if (!v->context || !win || !win.visible || !NSApp.active ||
+		view.hiddenOrHasHiddenAncestor)
 		return 0;
 	NSPoint	m = NSEvent.mouseLocation, p = [win convertPointFromScreen:m];
 	if (!NSPointInRect([view convertPoint:p fromView:nil], view.bounds))
@@ -55,7 +57,7 @@ void	*pont_panel(void *parent, void *instance, VbView *v, int w, int h,
 		repeats:YES
 		block:^(NSTimer *a) {
 		(void)a;
-		openEditor(instance);
+		dispatch_async(dispatch_get_main_queue(), ^{ openEditor(instance); });
 	}];
 	__block	uint32_t shown = 0;
 	__block	int ticks = 0, button = 0;

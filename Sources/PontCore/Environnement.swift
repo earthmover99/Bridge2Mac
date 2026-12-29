@@ -96,7 +96,7 @@ public final class Environnement {
 			try installerWine(progres)
 		}
 		journal("Création de l'environnement Windows…")
-		let r = try executerWine(["wineboot", "--init"])
+		let r = try executerWine(["wineboot", "--update"])
 		try attendreWine()
 		guard r.code == 0, fm.fileExists(atPath: prefixe.appendingPathComponent("system.reg").path) else {
 			throw Erreur(
@@ -222,8 +222,15 @@ public final class Environnement {
 			)
 		}
 
+		let maj = try executerWine(["wineboot", "--update"])
+		guard maj.code == 0 else {
+			throw Erreur(
+				"La mise à jour de l'environnement Windows a échoué (code \(maj.code)). \(maj.sortie.suffix(400))"
+			)
+		}
+		try attendreWine()
 		journal(
-			"Installation des composants Windows : Visual C++ 6, Visual C++ 2015–2022 et polices…"
+			"Installation des composants Windows : Visual C++ 6, Visual C++ 2015–2022, polices et Wine Mono…"
 		)
 
 		var e = variables
