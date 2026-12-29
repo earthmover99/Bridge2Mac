@@ -1,0 +1,8 @@
+.build/
+construit/
+vendor/
+*.exe
+pont/vst2bridge-macos
+.DS_Store
+pont/pont-natif.dylib
+pont/test/*.dll
