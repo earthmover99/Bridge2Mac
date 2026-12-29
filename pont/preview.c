@@ -76,6 +76,7 @@ static void pump(void){
     }
 }
 // Render only when a buffer is available. UI stalls must not delay audio.
+// le son tourne tout seul de son coté, comme ca si la fenetre rame le son craque pas
 static DWORD WINAPI renderThread(LPVOID unused){
     (void)unused;
     SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_HIGHEST);
@@ -142,7 +143,7 @@ int wmain(int argc,wchar_t **argv){
     startAudio();
     AppendMenuW(menu,device?MF_STRING:MF_GRAYED,101,device?L"Jouer une note (Do)":L"Sortie audio indisponible");
     const wchar_t *base=wcsrchr(argv[1],L'\\');
-    wchar_t title[1024];swprintf(title,1024,L"PontVST  —  %ls",base?base+1:argv[1]);
+    wchar_t title[1024];swprintf(title,1024,L"%ls",base?base+1:argv[1]);
     win=CreateWindowW(cls.lpszClassName,title,style,CW_USEDEFAULT,CW_USEDEFAULT,480,180,NULL,menu,inst,NULL);
     if(!win)return 15;
     if(fx->flags&effFlagsHasEditor){

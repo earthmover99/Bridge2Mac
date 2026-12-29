@@ -9,6 +9,7 @@ public struct PluginWindows: Identifiable, Hashable {
 }
 
 extension Environnement {
+    // cherche tous les VST2 dans le faux disque C
     /// Les plugins VST2 présents sur le disque C:.
     public func plugins() -> [PluginWindows] {
         let ignores = ["windows", "pont"]
@@ -24,6 +25,7 @@ extension Environnement {
         return Self.nommer(trouves).map { PluginWindows(dll: $0.0, bits: $0.1, nom: $0.2, pontCree: reglages($0.2)?["dll"] == $0.0.path) }
     }
 
+    // si ya le meme plugin en 32 et 64 bits faut deux noms sinon FL se melange
     /// Deux plugins du même nom (32 et 64 bits, souvent) doivent donner deux plugins Mac différents.
     static func nommer(_ l: [(URL, Int)]) -> [(URL, Int, String)] {
         var pris = Set<String>()
@@ -54,7 +56,7 @@ extension Environnement {
     public func creerPont(_ p: PluginWindows) throws -> URL {
         let cible = paquet(p.nom)
         if fm.fileExists(atPath: cible.path) && reglages(p.nom) == nil {
-            throw Erreur("\(cible.lastPathComponent) existe déjà et n'a pas été créé par PontVST.")
+            throw Erreur("\(cible.lastPathComponent) existe déjà et n'a pas été créé par Bridge2Mac.")
         }
         let c = cible.appendingPathComponent("Contents")
         try? fm.removeItem(at: cible)
@@ -75,6 +77,7 @@ extension Environnement {
         return cible
     }
 
+    // ca enleve juste le plugin de FL, le vrai plugin windows bouge pas
     /// Retire le plugin Mac ; le plugin Windows reste installé.
     public func retirerPont(_ p: PluginWindows) throws {
         guard reglages(p.nom) != nil else { return }
@@ -83,6 +86,7 @@ extension Environnement {
 }
 
 extension Environnement {
+    // pour voir si le plugin souvre sans lancer FL, bien pratique qd ca marche pas
     /// Ouvre le VST2 dans un processus Windows indépendant. Ne crée aucun CLAP.
     public func tester(_ plugin: PluginWindows, controle: Bool = false) throws {
         guard pret, [32,64].contains(plugin.bits),

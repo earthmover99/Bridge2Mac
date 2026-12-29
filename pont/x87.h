@@ -98,6 +98,7 @@ static int x8_modrm_len(const uint8_t* m)
     return n + (mod == 1 ? 1 : mod == 2 ? 4 : 0);
 }
 
+// lit une instruction du plugin pour savoir ce que c
 static void x8_decode(uint32_t addr, X8Ins* i)
 {
     const uint8_t* s = (const uint8_t*)(uintptr_t)addr; const uint8_t* p = s;
@@ -304,6 +305,7 @@ static uint32_t x8_table_entry(const X8* x, uint32_t t, int k)
 // Three helpers of Microsoft's C library contain SSE code, so they cannot be analysed, but what they do to the x87 stack is
 // fixed: float to integer, and functions with one (exp ...) or two (pow ...) arguments on the stack. Returns the number of
 // values they use, 0 = something else; *delta is the change of the depth.
+// des fonctions de microsoft quon reconnait direct. sans ca un seul preset (CL Angels Harp) bouffait 70% du cpu
 static int x8_library(const X8* x, uint32_t entry, int* delta)
 {
     static const uint8_t ftol[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x83, 0xE4, 0xF8, 0xDD, 0x1C, 0x24, 0xF2, 0x0F, 0x2C, 0x04, 0x24, 0xC9, 0xC3 };
@@ -323,6 +325,7 @@ static int x8_library(const X8* x, uint32_t entry, int* delta)
 typedef struct { uint32_t a; int d, last; } X8Work;
 
 // follows all paths from entry; 1 = the stack depth is known everywhere. neg: the function may use its caller's values.
+// suit tous les chemins de la fonction, si on est pas sur a 100% on y touche pas
 static int x8_walk(X8* x, uint32_t entry, int neg)
 {
     static X8Work w[X8_MAXINS]; int nw = 0;
@@ -478,6 +481,7 @@ static void s_pop_real(X8* x, int slot)
     fs_x87(x, 1, 2); e_fs(x, 0xF2, 0x10, slot, 2);
 }
 
+// larrondi doit etre exactement le meme que loriginal, sinon c plus le meme son
 static void e_round(X8* x, int r)                                           // 24-bit precision
 {
     if (x->mode == XM_TRUNC) { e_rr(x, 0xF2, 0x5A, r, r); e_rr(x, 0xF3, 0x5A, r, r); }
@@ -718,6 +722,7 @@ static void t_compare(X8* x, const X8Ins* i, int top, int ty, int to_memory)
     if (to_memory) { e_fs(x, 0xF2, 0x11, a, 2); e_fs(x, 0xF2, 0x11, b, 3); } else e_rr(x, 0x66, 0x2E, a, b);
 }
 
+// la version rapide, c elle qui fait que les layers de nexus passent sans craquer
 static void t_fpu(X8* x, X8Node* n, X8Node* pair)
 {
     const X8Ins* i = &n->i;
@@ -830,6 +835,7 @@ static int x8_status_first(X8* x, int k, int level)
     return 0;
 }
 
+// si un preset bouffe trop de cpu c souvent ici que ca refuse une fonction, regarder la en premier
 static int x8_prepare(X8* x, uint32_t entry)
 {
     if (!x8_solve(x, entry, 0) || x->fpu < 3 || x->minimum < 0 || x->has_cw) return 0;   // has_cw: the mode changes inside
@@ -1060,6 +1066,7 @@ static uint32_t x8_tls(void)
 }
 
 // translates the x87 functions of a loaded DLL; call it before any thread of the DLL runs. Returns their number.
+// le truc le plus important du logiciel : on refait pas les presets, on traduit juste le calcul pour que ca aille bcp plus vite. le son est pareil
 static int x87_accelerate(HMODULE dll, X87Stats* st)
 {
     char v[8];

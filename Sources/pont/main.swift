@@ -2,6 +2,7 @@
 import Foundation
 import PontCore
 
+// la meme chose que lappli mais dans le terminal, c surtout pour tester
 let a = CommandLine.arguments
 let ressources = ProcessInfo.processInfo.environment["PONT_RESSOURCES"].map { URL(fileURLWithPath: $0) } ?? Bundle.main.resourceURL!
 let env = Environnement(ressources: ressources)

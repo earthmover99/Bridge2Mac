@@ -37,6 +37,7 @@ static NSInteger pont_get_policy(id self, SEL s)                    // Wine asks
     return hidden ? 0 : ((NSInteger (*)(id, SEL))get_policy)(self, s);
 }
 
+// enleve les icones exec dans le dock, ct trop chiant qd on ouvrait plein de nexus
 static void quiet(void)
 {
     static int done;
@@ -64,6 +65,7 @@ static __thread int working;                                        // it does n
 static __thread os_workgroup_join_token_s token;
 static uint64_t deadline;
 
+// le son attend ici le prochain bloc, faut que ca reagisse direct sinon ca craque
 static int pont_nanosleep(const struct timespec* t, struct timespec* rest)
 {
     if (!words || !t || t->tv_sec < 1000000) return nanosleep(t, rest);
@@ -102,6 +104,7 @@ static void audio_end(void)                                         // a thread 
     interval = NULL; words = NULL;
 }
 
+// on dit au mac que c du son et que c prioritaire
 static void audio(void)
 {
     mach_timebase_info_data_t tb; mach_timebase_info(&tb);
@@ -150,6 +153,7 @@ static void view_stop(void)
     [window release]; window = nil; view = NULL;
 }
 
+// c ca qui met linterface du plugin dans la fenetre de FL au lieu dune fenetre a part
 static void view_start(VbView* v)
 {
     view_stop();

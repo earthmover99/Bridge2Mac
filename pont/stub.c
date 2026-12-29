@@ -484,7 +484,7 @@ static int plat_start(Inst* p, const StartPaths* paths)
     pont_read(&pc, paths);
     if (pc.on) {
         snprintf(t, sizeof t, "%s/drive_c", pc.prefix);
-        if (!realpath(t, root)) { snprintf(p->error, sizeof p->error, "the Windows environment is missing: open PontVST"); return 0; }
+        if (!realpath(t, root)) { snprintf(p->error, sizeof p->error, "the Windows environment is missing: open Bridge2Mac"); return 0; }
         snprintf(g_pont_tmp, sizeof g_pont_tmp, "%.900s/pont/tmp", root);
         mkdir(g_pont_tmp, 0700);
     }

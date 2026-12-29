@@ -5,7 +5,8 @@ umask 077
 base="$HOME/Library/Application Support/PontVST"
 export WINEPREFIX="$base/Windows"
 wine="$base/wine-11.23/Wine Devel.app/Contents/Resources/wine/bin/wine"
-[[ -x "$wine" && -d "$WINEPREFIX/drive_c" ]] || { echo "Wine 11.23 de PontVST est introuvable."; exit 1; }
+[[ -x "$wine" && -d "$WINEPREFIX/drive_c" ]] || { echo "Wine 11.23 de Bridge2Mac est introuvable."; exit 1; }
+# si tas pas glissé de fichier ca te demande den choisir un
 src=${1:-}
 if [[ -z "$src" ]]; then
   src=$(osascript -e 'POSIX path of (choose file with prompt "Choisis un installateur Windows de confiance (.exe ou .msi)")') || exit 0
@@ -35,7 +36,7 @@ rel=${program#"$root/"}
 target="C:\\${rel//\//\\}"
 args=("$target")
 if [[ "$ext" == msi ]]; then args=(msiexec /i "$target"); fi
-echo "Ouverture de $name dans PontVST…"
+echo "Ouverture de $name dans Bridge2Mac…"
 echo "Journal conservé dans $run"
 code=0
 "$wine" "${args[@]}" >"$run/wine.log" 2>&1 || code=$?

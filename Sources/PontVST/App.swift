@@ -3,6 +3,7 @@ import PontCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+// le cerveau de la fenetre, tout ce qui saffiche vient dici
 final class Modele: ObservableObject {
     let env = Environnement(ressources: Bundle.main.resourceURL ?? Bundle.main.bundleURL)
     @Published var plugins: [PluginWindows] = []
@@ -20,6 +21,7 @@ final class Modele: ObservableObject {
         relire()
     }
 
+    // un seul truc a la fois sinon c le bordel, et la fenetre freeze pas pendant ce temps
     func faire(_ travail: @escaping (Environnement) throws -> Void) {
         guard !occupe else { return }
         occupe = true
@@ -46,6 +48,7 @@ final class Modele: ObservableObject {
         faire { e in try e.preparer { v in DispatchQueue.main.async { self.progres = v } } }
     }
 
+    // tu glisses ton plugin et c bon il est direct dispo dans FL
     func ajouter(_ fichiers: [URL]) {
         var selection: [URL] = []
         for f in fichiers {
@@ -81,7 +84,7 @@ final class Modele: ObservableObject {
 struct PontVSTApp: App {
     @StateObject private var modele = Modele()
     var body: some Scene {
-        WindowGroup("PontVST") { Fenetre().environmentObject(modele).frame(minWidth: 620, minHeight: 460) }
+        WindowGroup("Bridge2Mac") { Fenetre().environmentObject(modele).frame(minWidth: 520, minHeight: 400) }
             .commands { CommandGroup(replacing: .newItem) {} }
     }
 }
@@ -93,6 +96,20 @@ final class EtatFenetre: ObservableObject {
     @Published var confirmeZero = false
 }
 
+/// Le logo, noir ou blanc selon l'apparence du Mac.
+struct Logo: View {
+    private var image: NSImage? {
+        let i = NSImage(named: "logo-petit")
+        i?.isTemplate = true
+        return i
+    }
+    var body: some View {
+        if let i = image {
+            Image(nsImage: i).resizable().interpolation(.high).antialiased(true).scaledToFit().frame(width: 72).foregroundColor(.primary).accessibilityLabel("ATM")
+        }
+    }
+}
+
 struct Fenetre: View {
     @EnvironmentObject var m: Modele
     @StateObject private var vue = EtatFenetre()
@@ -101,7 +118,7 @@ struct Fenetre: View {
         VStack(spacing: 0) {
             if m.pret { listes } else { accueil }
             Divider()
-            etat
+            pied
         }
         .background(vue.survol ? Color.accentColor.opacity(0.12) : Color.clear)
         .onDrop(of: [.fileURL], isTargeted: $vue.survol) { deposer($0) }
@@ -133,55 +150,65 @@ struct Fenetre: View {
         } message: { Text("L'environnement actuel va à la Corbeille. Ferme d'abord ton logiciel de musique.") }
     }
 
+    // la premiere page, qd ya encore rien dinstallé
     private var accueil: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Plugins Windows sur Mac").font(.title2.bold())
-            Text("PontVST crée un environnement Windows à part, avec Wine. Il télécharge 226 Mo et occupe environ 1 Go.")
-                .foregroundColor(.secondary)
+        VStack(spacing: 20) {
+            Text("Bridge2Mac").font(.largeTitle.weight(.semibold))
+            Text("Utilise tes plugins Windows sur Mac.")
             Button("Créer l'environnement") { m.preparer() }.keyboardShortcut(.defaultAction).disabled(m.occupe)
+            Text("Télécharge 226 Mo, occupe environ 1 Go.").font(.caption).foregroundColor(.secondary)
         }
-        .frame(maxWidth: 420, maxHeight: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var listes: some View {
-        List {
-            Section("Plugins") {
-                if m.plugins.isEmpty { Text("Glisse ici un plugin (.dll) ou un installeur (.exe, .msi).").foregroundColor(.secondary) }
-                ForEach(m.plugins) { p in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(p.nom)
-                            Text("VST2, \(p.bits) bits").font(.caption).foregroundColor(.secondary)
+        VStack(spacing: 0) {
+            if m.plugins.isEmpty && m.programmes.isEmpty {
+                Text("Glisse ici un plugin ou un installeur Windows.").foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List {
+                    if !m.plugins.isEmpty { Section("Plugins") { ForEach(m.plugins) { ligne($0) } } }
+                    if !m.programmes.isEmpty {
+                        Section("Programmes") {
+                            ForEach(m.programmes) { p in
+                                HStack { Text(p.nom); Spacer(); Button("Ouvrir") { m.ouvrir(p) } }.padding(.vertical, 4)
+                            }
                         }
-                        Spacer()
-                        Button { m.faire { try $0.tester(p) } } label: {
-                            Label("Tester", systemImage: "play.fill")
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(m.occupe)
-                        .help("Ouvrir le VST2 dans Windows sans activer le pont Mac")
-                        Toggle("Actif sur Mac", isOn: Binding(get: { p.pontCree }, set: { v in
-                            m.faire { if v { try $0.creerPont(p) } else { try $0.retirerPont(p) } }
-                        })).toggleStyle(.switch).disabled(m.occupe)
                     }
-                }
-            }
-            Section("Programmes installés") {
-                if m.programmes.isEmpty { Text("Les gestionnaires de licences et autres programmes apparaîtront ici.").foregroundColor(.secondary) }
-                ForEach(m.programmes) { p in
-                    HStack { Text(p.nom); Spacer(); Button("Ouvrir") { m.ouvrir(p) } }
                 }
             }
         }
     }
 
-    private var etat: some View {
-        HStack(spacing: 8) {
+    // une ligne = un plugin. le bouton a droite lenleve de FL mais le desinstalle pas tkt
+    private func ligne(_ p: PluginWindows) -> some View {
+        HStack(spacing: 12) {
+            Text(p.nom)
+            Text("\(p.bits) bits").font(.caption).foregroundColor(.secondary)
+            Spacer()
+            Button("Tester") { m.faire { try $0.tester(p) } }
+                .help("Ouvrir \(p.nom) sans passer par le logiciel de musique")
+            Toggle("Actif sur Mac", isOn: Binding(get: { p.pontCree }, set: { v in
+                m.faire { if v { try $0.creerPont(p) } else { try $0.retirerPont(p) } }
+            }))
+            .toggleStyle(.switch).labelsHidden()
+            .help("Proposer \(p.nom) dans le logiciel de musique")
+        }
+        .disabled(m.occupe).padding(.vertical, 4)
+    }
+
+    // en bas : ce que lappli est en train de faire, mon insta et le logo ATM
+    private var pied: some View {
+        HStack(spacing: 12) {
             if let v = m.progres { ProgressView(value: v).frame(width: 140) } else if m.occupe { ProgressView().controlSize(.small) }
             if let e = m.erreur { Text(e).foregroundColor(.red).textSelection(.enabled) } else { Text(m.message).foregroundColor(.secondary) }
             Spacer()
+            Link("@deuxmilleseizee", destination: URL(string: "https://www.instagram.com/deuxmilleseizee/")!)
+                .foregroundColor(.secondary).fixedSize().help("Ouvrir Instagram")
+            Logo()
         }
-        .font(.callout).padding(10).frame(minHeight: 40)
+        .font(.callout).padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 44)
     }
 
     private func choisir() {
@@ -191,6 +218,7 @@ struct Fenetre: View {
         if p.runModal() == .OK { m.ajouter(p.urls) }
     }
 
+    // le glisser deposer
     private func deposer(_ l: [NSItemProvider]) -> Bool {
         guard m.pret, !m.occupe else { return false }
         let groupe = DispatchGroup(), verrou = NSLock()

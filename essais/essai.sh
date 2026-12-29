@@ -4,8 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 T="$(mktemp -d)"; mkdir "$T/dll"
-export PONT_DOSSIER="$T/pont" PONT_CLAP="$T/clap" PONT_RESSOURCES="$PWD/construit/PontVST.app/Contents/Resources"
-CLI=construit/PontVST.app/Contents/MacOS/pontcli
+# tout se passe dans un dossier a part, ca touche pas a tes vrais plugins
+export PONT_DOSSIER="$T/pont" PONT_CLAP="$T/clap" PONT_RESSOURCES="$PWD/construit/Bridge2Mac.app/Contents/Resources"
+CLI="construit/Bridge2Mac.app/Contents/MacOS/pontcli"
 x86_64-w64-mingw32-gcc -O2 -Ipont -shared -o "$T/dll/essai64.dll" pont/test/fakevst.c -static-libgcc
 i686-w64-mingw32-gcc -O2 -Ipont -shared -o "$T/dll/essai32.dll" pont/test/fakevst.c -static-libgcc
 clang -O2 -Wall -o "$T/hote" essais/hote.c

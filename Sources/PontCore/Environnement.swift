@@ -12,6 +12,7 @@ public final class Environnement {
     // Wine pour Mac, compilé par Gcenx (github.com/Gcenx/macOS_Wine_builds). Empreinte vérifiée avant l'installation.
     public static let versionWine = "11.23"
     static let adresseWine = URL(string: "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.23/wine-devel-11.23-macos-x64.tar.xz")!
+    // si le fichier est pas exactement celui la on linstalle pas, on prend pas de risque
     static let empreinteWine = "65b8b5c9a3efce2c9048e3f1210d2e16800266fd641b4ed608a74332fad23a40"
 
     public let racine: URL
@@ -23,6 +24,7 @@ public final class Environnement {
     public init(ressources: URL) {
         let env = ProcessInfo.processInfo.environment
         let maison = FileManager.default.homeDirectoryForCurrentUser
+        // le dossier sappelle encore PontVST (lancien nom), faut pas changer sinon les projets FL retrouvent plus les plugins
         racine = env["PONT_DOSSIER"].map { URL(fileURLWithPath: $0) }
             ?? maison.appendingPathComponent("Library/Application Support/PontVST")
         dossierPlugins = env["PONT_CLAP"].map { URL(fileURLWithPath: $0) }
@@ -44,6 +46,7 @@ public final class Environnement {
 
     // MARK: Préparation
 
+    // sans rosetta ya rien qui marche sur les mac M1 M2 M3 etc
     /// Sur un Mac ARM, Wine a besoin de Rosetta.
     public static var rosettaManque: Bool {
         #if arch(arm64)
@@ -66,6 +69,7 @@ public final class Environnement {
         journal("Environnement prêt.")
     }
 
+    // ca telecharge wine tout seul, ya rien a faire a part attendre un peu
     private func installerWine(_ progres: @escaping (Double) -> Void) throws {
         journal("Téléchargement de Wine \(Self.versionWine) (226 Mo)…")
         let archive = racine.appendingPathComponent("wine.tar.xz")
@@ -94,6 +98,7 @@ public final class Environnement {
         return s.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
+    // comme ca un plugin windows va pas fouiller dans tes documents sans faire expres
     /// Retire les raccourcis que Wine crée vers le Mac : le lecteur Z: (tout le disque) et Documents, Bureau, etc.
     /// Ça évite les accès par erreur ; ce n'est pas une protection contre un programme malveillant.
     func isoler() throws {
@@ -132,7 +137,7 @@ public final class Environnement {
     /// Installe les composants Windows courants dans le préfixe privé de PontVST.
     /// Winetricks et ses outils d'extraction sont fournis par Homebrew sur le Mac.
     public func installerComposantsCompatibilite() throws {
-        guard pret else { throw Erreur("Crée d'abord l'environnement Windows de PontVST.") }
+        guard pret else { throw Erreur("Crée d'abord l'environnement Windows.") }
 
         guard let winetricks = trouverCommande("winetricks") else {
             throw Erreur("Winetricks n'est pas installé. Ouvre Terminal et exécute : brew install winetricks")
@@ -163,7 +168,7 @@ public final class Environnement {
             let detail = r.sortie.trimmingCharacters(in: .whitespacesAndNewlines).suffix(700)
             throw Erreur("L'installation des composants a échoué (code \(r.code)). \(detail)")
         }
-        journal("Composants Windows installés dans PontVST.")
+        journal("Composants Windows installés.")
     }
 
     private func trouverCommande(_ nom: String) -> URL? {
@@ -209,6 +214,7 @@ public final class Environnement {
         return (p.terminationStatus, (try? String(decoding: Data(contentsOf: f), as: UTF8.self)) ?? "")
     }
 
+    // cest ici que ca trie : installeur, plugin tout seul ou dossier entier
     /// Un .exe, un .msi, un .dll ou un dossier glissé dans l'appli.
     public func ajouter(_ source: URL) throws {
         guard pret else { throw Erreur("L'environnement Windows n'est pas encore prêt.") }
@@ -233,6 +239,7 @@ public final class Environnement {
         }
     }
 
+    // si le nom est deja pris ca met un 2, on ecrase jamais rien
     private func nouveauDossier(_ nom: String) throws -> URL {
         let base = disqueC.appendingPathComponent("Program Files/VSTPlugins")
         var d = base.appendingPathComponent(nom), n = 2
@@ -298,6 +305,7 @@ public final class Environnement {
         journal("\(source.lastPathComponent) terminé.")
     }
 
+    // les gros installeurs ont des fichiers a coté, sans eux ca plante
     static func annexe(_ fichier: URL, debut: String) -> Bool {
         let nom = fichier.lastPathComponent.lowercased()
         if nom == "installer data" { return true }
@@ -341,6 +349,7 @@ public final class Environnement {
 
     // MARK: Sauvegarde
 
+    // fais une sauvegarde avant de tester des trucs chelous stp
     public func sauvegarder() throws -> URL {
         try arreterWine()
         try fm.createDirectory(at: sauvegardes, withIntermediateDirectories: true)
@@ -368,6 +377,7 @@ public final class Environnement {
         try copierAides()
     }
 
+    // on repart de zero, lancien va a la corbeille donc c rattrapable
     public func remettreAZero() throws {
         try arreterWine()
         if fm.fileExists(atPath: prefixe.path) { try fm.trashItem(at: prefixe, resultingItemURL: nil) }

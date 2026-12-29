@@ -21,6 +21,7 @@ static int mouse_over(NSView *view, VbView *v) {
     return hit && ([hit isDescendantOf:view] || [view isDescendantOf:hit]);
 }
 
+// affiche le plugin dans FL. si ca marche pas au bout de 4 secondes ya un bouton pour louvrir a part
 void *pont_panel(void *parent, void *instance, VbView *v, int w, int h, void (*openEditor)(void *)) {
     if (!parent || !v || ![NSThread isMainThread]) return NULL;
     NSView *host=(NSView *)parent;
