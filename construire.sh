@@ -13,7 +13,7 @@ trap 'rm -rf "$STAGE"' EXIT
 APP="$STAGE/root/Bridge2Mac.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp -X "$BIN/PontVST" "$BIN/pontcli" "$APP/Contents/MacOS/"
-cp -X Rosetta.command Installer-composants.command pont/preview32.exe pont/preview64.exe pont/vst2bridge-host32.exe pont/vst2bridge-host64.exe pont/pont-natif.dylib pont/vst2bridge-macos pont/LICENSE logo/icone.icns logo/logo-petit.png "$APP/Contents/Resources/"
+cp -X Rosetta.command Installer-composants.command pont/preview32.exe pont/preview64.exe pont/vst2bridge-host32.exe pont/vst2bridge-host64.exe pont/pont-natif.dylib pont/vst2bridge-macos pont/LICENSE logo/icone.icns logo/logo-petit.png ressources/SYNSOEMU.DLL "$APP/Contents/Resources/"
 bash embarquer.sh "$APP/Contents/Resources"
 cat > "$APP/Contents/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -24,8 +24,8 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleExecutable</key><string>PontVST</string>
 <key>CFBundleIdentifier</key><string>local.pontvst.app</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4</string>
-<key>CFBundleVersion</key><string>4</string>
+<key>CFBundleShortVersionString</key><string>0.5</string>
+<key>CFBundleVersion</key><string>5</string>
 <key>LSMinimumSystemVersion</key><string>12.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
@@ -40,7 +40,7 @@ codesign --verify --deep --strict "$APP"
 pkgbuild --analyze --root "$STAGE/root" "$STAGE/composants.plist"
 /usr/bin/plutil -replace 0.BundleIsRelocatable -bool NO "$STAGE/composants.plist"
 pkgbuild --root "$STAGE/root" --component-plist "$STAGE/composants.plist" \
-	--install-location /Applications --identifier local.pontvst.app --version 0.4 \
+	--install-location /Applications --identifier local.pontvst.app --version 0.5 \
 	--scripts installation "$STAGE/Bridge2Mac.pkg"
 rm -rf construit/Bridge2Mac.app
 ditto "$APP" construit/Bridge2Mac.app
