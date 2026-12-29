@@ -24,6 +24,8 @@ Ableton Live et Logic Pro ne lisent pas le CLAP et ne sont pas pris en charge. L
 
 ## Installation
 
+[Voir le tutoriel Bridge2Mac sur YouTube](https://www.youtube.com/watch?v=9hMM5m3Jh2g)
+
 Télécharge le fichier `.pkg` dans les Releases et ouvre-le.
 
 L'installeur n'est pas certifié par Apple. S'il est bloqué, va dans Réglages Système > Confidentialité et sécurité, puis clique sur « Ouvrir quand même ».
